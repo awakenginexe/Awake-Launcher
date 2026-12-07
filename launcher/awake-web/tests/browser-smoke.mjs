@@ -41,7 +41,7 @@ const fixture = `(() => {
       data.profile = 'custom'; data.inherited = false; data.path = 'C:/fixture-java/bin/javaw.exe'; data.version = '21';
       this.catalogFinished.emit(request, structuredClone(data));
     },
-    stateChanged: signal(), artworkChanged: signal(), operationFailed: signal(), catalogFinished: signal(), editorChanged: signal(), accountsRequested: signal(),
+    stateChanged: signal(), artworkChanged: signal(), operationFailed: signal(), catalogFinished: signal(), editorChanged: signal(), editorRequested: signal(), accountsRequested: signal(),
     instanceDetails(id, section, cb) {
       window.__nativeTest.calls.push(['instanceDetails', id, section]);
       const editor = window.__nativeTest.editor;

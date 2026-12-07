@@ -414,7 +414,7 @@ QVariantMap Bridge::invokeAction(const QString& action, const QString& id)
     if (!actionAllowed(action)) return fail(action, tr("This action is not available."));
     if (APPLICATION->instances()->isRemoving() && !QStringList{"windowMinimize", "windowMaximize"}.contains(action))
         return fail(action, tr("Finish deleting the current instance first."));
-    const bool needsInstance = QStringList{"edit", "folder", "manage", "launchOptions"}.contains(action);
+    const bool needsInstance = QStringList{"folder", "rename", "changeGroup", "copy", "export", "delete", "kill"}.contains(action);
     if (needsInstance && !APPLICATION->instances()->getInstanceById(id)) return fail(action, tr("This instance no longer exists."));
     // Return to QWebChannel before invoking native modal dialogs and menus.
     m_actionPending = true;

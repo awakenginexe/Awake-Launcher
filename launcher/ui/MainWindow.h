@@ -40,6 +40,7 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 
 #include <QMainWindow>
@@ -49,7 +50,6 @@
 #include "minecraft/auth/MinecraftAccount.h"
 
 class LaunchController;
-class NewsChecker;
 class QToolButton;
 class InstanceProxyModel;
 class LabeledToolButton;
@@ -58,7 +58,6 @@ class MinecraftInstance;
 class MinecraftLauncher;
 class BaseProfilerFactory;
 class InstanceView;
-class KonamiCode;
 class InstanceTask;
 class LabeledToolButton;
 class AwakeTitleBar;
@@ -91,6 +90,7 @@ class MainWindow : public QMainWindow {
     void processURLs(QList<QUrl> urls);
     void setModalBackdrop(bool active);
     bool openWebAccounts();
+    bool openWebEditor(const QString& instanceId, const QString& section);
     bool webFrontendActive() const {
 #ifdef AWAKE_WEB_ENABLED
         return m_webMode;
@@ -105,19 +105,10 @@ class MainWindow : public QMainWindow {
     QMenu* createPopupMenu() override;
 
    private slots:
-    void onCatToggled(bool);
-
-    void onCatChanged(int);
 
     void on_actionAbout_triggered();
 
     void on_actionAddInstance_triggered();
-
-    void on_actionREDDIT_triggered();
-
-    void on_actionMATRIX_triggered();
-
-    void on_actionDISCORD_triggered();
 
     void on_actionCopyInstance_triggered();
 
@@ -130,9 +121,6 @@ class MainWindow : public QMainWindow {
     void on_actionViewInstanceFolder_triggered();
     void on_actionViewCentralModsFolder_triggered();
 
-    void on_actionViewIconThemeFolder_triggered();
-    void on_actionViewWidgetThemeFolder_triggered();
-    void on_actionViewCatPackFolder_triggered();
     void on_actionViewIconsFolder_triggered();
     void on_actionViewLogsFolder_triggered();
     void on_actionViewJavaFolder_triggered();
@@ -158,12 +146,6 @@ class MainWindow : public QMainWindow {
 #ifdef Q_OS_MAC
     void on_actionAddToPATH_triggered();
 #endif
-
-    void on_actionOpenWiki_triggered();
-
-    void on_actionMoreNews_triggered();
-
-    void newsButtonClicked();
 
     void on_actionLaunchInstance_triggered();
 
@@ -199,8 +181,6 @@ class MainWindow : public QMainWindow {
 
     void updateLaunchButton();
 
-    void updateThemeMenu();
-
     void instanceActivated(QModelIndex);
 
     void instanceChanged(const QModelIndex& current, const QModelIndex& previous);
@@ -218,10 +198,6 @@ class MainWindow : public QMainWindow {
     void changeActiveAccount();
 
     void repopulateAccountsMenu();
-
-    void updateNewsLabel();
-
-    void konamiTriggered();
 
     void globalSettingsClosed();
 
@@ -243,8 +219,6 @@ class MainWindow : public QMainWindow {
     void retranslateUi();
 
     void addInstance(const QString& url = QString(), const QMap<QString, QString>& extra_info = {}, const QString& initialPage = {});
-    void setCatBackground(bool enabled);
-    void updateCatState();
     void updateInstanceToolIcon(QString new_icon);
     void setSelectedInstanceById(const QString& id);
     void updateStatusCenter();
@@ -253,6 +227,7 @@ class MainWindow : public QMainWindow {
 #ifdef AWAKE_WEB_ENABLED
     QVariantMap invokeWebAction(const QString& action, const QString& id);
     void showWidgetFrontend(const QString& reason = {});
+    bool requestWeb(const std::function<void(Awake::Web::Bridge*)>& signal);
 #endif
 
     bool runModalTask(Task* task, QString* error = nullptr);
@@ -270,15 +245,11 @@ class MainWindow : public QMainWindow {
     Awake::Web::Shell* m_webShell = nullptr;
     Awake::Web::Bridge* m_webBridge = nullptr;
 #endif
-    QToolButton* newsLabel = nullptr;
     QLabel* m_statusLeft = nullptr;
     QLabel* m_statusCenter = nullptr;
     LabeledToolButton* changeIconButton = nullptr;
     LabeledToolButton* renameButton = nullptr;
     QToolButton* helpMenuButton = nullptr;
-    KonamiCode* secretEventFilter = nullptr;
-
-    unique_qobject_ptr<NewsChecker> m_newsChecker;
 
     MinecraftInstance* m_selectedInstance = nullptr;
     QString m_currentInstIcon;

@@ -4,6 +4,9 @@
 #include <QEvent>
 #include <QApplication>
 #include <QColor>
+#include <QColorDialog>
+#include <QFileDialog>
+#include <QFontDialog>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QInputDialog>
@@ -11,6 +14,7 @@
 #include <QLayout>
 #include <QLinearGradient>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPen>
 #include <QPixmap>
@@ -20,6 +24,7 @@
 #include <QSize>
 #include <QVBoxLayout>
 #include <QWindow>
+#include <QWizard>
 
 #include "Application.h"
 #include "awake/AwakeTheme.h"
@@ -85,64 +90,6 @@ QString popupStyleSheet()
         .arg(regularFont ? 500 : 400);
 }
 
-// Qt's own message and input boxes are created all over the launcher; dress them here instead of at every call site.
-class StandardDialogStyle : public QObject {
-public:
-    using QObject::QObject;
-protected:
-    bool eventFilter(QObject* watched, QEvent* event) override
-    {
-        const auto type = event->type();
-        if (type != QEvent::Polish && type != QEvent::Paint && type != QEvent::WindowTitleChange && type != QEvent::Show && type != QEvent::Hide)
-            return false;
-        if (!qobject_cast<QMessageBox*>(watched) && !qobject_cast<QInputDialog*>(watched))
-            return false;
-        auto* dialog = static_cast<QDialog*>(watched);
-        if (type == QEvent::Paint) {
-            QPainter painter(dialog);
-            paintPanel(painter, dialog->rect());
-            return true;
-        }
-        if (type == QEvent::Polish && !dialog->property("awakeStyled").toBool()) {
-            dialog->setProperty("awakeStyled", true);
-            // The native window already exists here, built opaque, and setWindowFlags keeps it. Drop it so the next one is built translucent; otherwise the corners stay black.
-            if (auto* handle = dialog->windowHandle())
-                handle->destroy();
-            dialog->setAttribute(Qt::WA_TranslucentBackground);
-            dialog->setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
-            dialog->setStyleSheet(popupStyleSheet() + QStringLiteral(
-                "QMessageBox, QInputDialog { background: transparent; border: none; }"
-                "QLabel { font-size: 13px; }"
-                "QLabel#awakeDialogTitle { font-size: 17px; font-weight: 600; color: #f3f7ff; }"
-                "QPushButton { min-width: 64px; }"
-                "QPushButton:default { background: #326bc9; border-color: #6a9ced; color: white; }"
-                "QPushButton:default:hover { background: #3872d2; }"
-                "QTextEdit { color: #dbeafe; background: #070e1b; border: 1px solid #2a3e60; border-radius: 8px; }"));
-        }
-        if (type == QEvent::Polish || type == QEvent::WindowTitleChange) {
-            // The frame that carried the title is gone, so the title moves into the panel.
-            auto* title = dialog->findChild<QLabel*>(QStringLiteral("awakeDialogTitle"), Qt::FindDirectChildrenOnly);
-            if (!title) {
-                title = new QLabel(dialog);
-                title->setObjectName(QStringLiteral("awakeDialogTitle"));
-                title->move(24, 18);
-            }
-            title->setText(dialog->windowTitle());
-            title->setVisible(!title->text().isEmpty());
-            title->adjustSize();
-            dialog->setMinimumWidth(title->isHidden() ? 0 : title->width() + 48);
-            if (dialog->layout())
-                dialog->layout()->setContentsMargins(24, title->isHidden() ? 22 : 56, 24, 20);
-        }
-        if ((type == QEvent::Show || type == QEvent::Hide) && !event->spontaneous()) {
-            for (auto* window : QApplication::topLevelWidgets())
-                if (auto* main = qobject_cast<MainWindow*>(window))
-                    main->setModalBackdrop(type == QEvent::Show);
-        }
-        return false;
-    }
-};
-
 class PopupPanel : public QWidget {
 public:
     using QWidget::QWidget;
@@ -158,6 +105,160 @@ protected:
     {
         QPainter painter(this);
         paintClose(painter, rect(), this);
+    }
+};
+
+// Pickers belong to the platform, and the house popups, the setup wizard and the progress window draw their own frame. A dialog
+// without a layout places its own children, which the title strip would cover.
+bool plainDialog(const QDialog* dialog)
+{
+    return dialog->isWindow() && dialog->layout() && !dialog->windowFlags().testFlag(Qt::FramelessWindowHint) && !qobject_cast<const QFileDialog*>(dialog) &&
+           !qobject_cast<const QColorDialog*>(dialog) && !qobject_cast<const QFontDialog*>(dialog) && !qobject_cast<const QWizard*>(dialog);
+}
+
+Qt::Edges resizeEdges(const QWidget* dialog, QPoint pos)
+{
+    constexpr int grip = 8;
+    Qt::Edges edges;
+    if (dialog->minimumSize() == dialog->maximumSize())
+        return edges;
+    if (pos.x() < grip)
+        edges |= Qt::LeftEdge;
+    else if (pos.x() >= dialog->width() - grip)
+        edges |= Qt::RightEdge;
+    if (pos.y() < grip)
+        edges |= Qt::TopEdge;
+    else if (pos.y() >= dialog->height() - grip)
+        edges |= Qt::BottomEdge;
+    return edges;
+}
+
+Qt::CursorShape edgeCursor(Qt::Edges edges)
+{
+    if (edges == (Qt::LeftEdge | Qt::TopEdge) || edges == (Qt::RightEdge | Qt::BottomEdge))
+        return Qt::SizeFDiagCursor;
+    if (edges == (Qt::RightEdge | Qt::TopEdge) || edges == (Qt::LeftEdge | Qt::BottomEdge))
+        return Qt::SizeBDiagCursor;
+    return edges & (Qt::LeftEdge | Qt::RightEdge) ? Qt::SizeHorCursor : Qt::SizeVerCursor;
+}
+
+void setBackdrop(bool active)
+{
+    for (auto* window : QApplication::topLevelWidgets())
+        if (auto* main = qobject_cast<MainWindow*>(window))
+            main->setModalBackdrop(active);
+}
+
+// Qt's own message and input boxes, and the older dialogs the advanced editor still opens, are created all over the launcher; dress them here
+// instead of at every call site.
+class StandardDialogStyle : public QObject {
+public:
+    using QObject::QObject;
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        const auto type = event->type();
+        // Checked before the cast: a dialog deleted while open is only a QWidget by the time it hides.
+        if (type == QEvent::Hide && !event->spontaneous() && watched->isWidgetType() && watched->property("awakeBackdrop").toBool()) {
+            watched->setProperty("awakeBackdrop", false);
+            setBackdrop(false);
+        }
+        if (type != QEvent::Polish && type != QEvent::Paint && type != QEvent::WindowTitleChange && type != QEvent::Show && type != QEvent::Resize &&
+            type != QEvent::MouseButtonPress && type != QEvent::MouseMove)
+            return false;
+        auto* dialog = qobject_cast<QDialog*>(watched);
+        if (!dialog)
+            return false;
+        const bool standard = qobject_cast<QMessageBox*>(dialog) || qobject_cast<QInputDialog*>(dialog);
+        if (type == QEvent::Polish && !dialog->property("awakeStyled").isValid()) {
+            dialog->setProperty("awakeStyled", standard || plainDialog(dialog));
+            if (!dialog->property("awakeStyled").toBool())
+                return false;
+            // The native window already exists here, built opaque, and setWindowFlags keeps it. Drop it so the next one is built translucent; otherwise the corners stay black.
+            if (auto* handle = dialog->windowHandle())
+                handle->destroy();
+            dialog->setAttribute(Qt::WA_TranslucentBackground);
+            // Tracking lets the edges show a resize cursor.
+            dialog->setMouseTracking(true);
+            if (standard) {
+                dialog->setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
+                dialog->setStyleSheet(popupStyleSheet() + QStringLiteral(
+                    "QMessageBox, QInputDialog { background: transparent; border: none; }"
+                    "QLabel { font-size: 13px; }"
+                    "QLabel#awakeDialogTitle { font-size: 17px; font-weight: 600; color: #f3f7ff; }"
+                    "QPushButton { min-width: 64px; }"
+                    "QPushButton:default { background: #326bc9; border-color: #6a9ced; color: white; }"
+                    "QPushButton:default:hover { background: #3872d2; }"
+                    "QTextEdit { color: #dbeafe; background: #070e1b; border: 1px solid #2a3e60; border-radius: 8px; }"));
+            } else {
+                // The launcher theme already styles their controls; only the window itself changes.
+                dialog->setWindowFlags(dialog->windowFlags() | Qt::FramelessWindowHint);
+                dialog->setProperty("awakeGlass", true);
+                dialog->setStyleSheet(dialog->styleSheet() + QStringLiteral(
+                    "QDialog[awakeGlass=\"true\"] { background: transparent; border: none; }"
+                    "QLabel#awakeDialogTitle { font-size: 17px; font-weight: 600; color: #f3f7ff; background: transparent; }"));
+                auto* close = new PopupCloseButton(dialog);
+                close->setObjectName(QStringLiteral("awakeDialogClose"));
+                close->setAccessibleName(QCoreApplication::translate("AwakePopupDialog", "Close dialog"));
+                close->setToolTip(QCoreApplication::translate("AwakePopupDialog", "Close (Esc)"));
+                close->setFixedSize(32, 32);
+                close->setAutoDefault(false);
+                close->setFocusPolicy(Qt::NoFocus);
+                connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+            }
+        }
+        if (!dialog->property("awakeStyled").toBool())
+            return false;
+        if (type == QEvent::Paint) {
+            QPainter painter(dialog);
+            paintPanel(painter, dialog->rect());
+        }
+        if (type == QEvent::Polish || type == QEvent::WindowTitleChange) {
+            // The frame that carried the title is gone, so the title moves into the panel.
+            auto* title = dialog->findChild<QLabel*>(QStringLiteral("awakeDialogTitle"), Qt::FindDirectChildrenOnly);
+            if (!title) {
+                title = new QLabel(dialog);
+                title->setObjectName(QStringLiteral("awakeDialogTitle"));
+                title->move(24, 18);
+            }
+            title->setText(dialog->windowTitle());
+            title->setVisible(!title->text().isEmpty());
+            title->adjustSize();
+            if (standard)
+                dialog->setMinimumWidth(title->isHidden() ? 0 : title->width() + 48);
+            // The close button sits in the title strip, so other dialogs keep it even without a title.
+            if (dialog->layout())
+                dialog->layout()->setContentsMargins(24, standard && title->isHidden() ? 22 : 56, 24, 20);
+        }
+        if (type == QEvent::Resize) {
+            if (auto* close = dialog->findChild<QPushButton*>(QStringLiteral("awakeDialogClose"), Qt::FindDirectChildrenOnly))
+                close->move(dialog->width() - close->width() - 14, 12);
+        }
+        if (type == QEvent::Show && !event->spontaneous() && (standard || dialog->isModal()) && !dialog->property("awakeBackdrop").toBool()) {
+            dialog->setProperty("awakeBackdrop", true);
+            setBackdrop(true);
+        }
+        if (type == QEvent::MouseMove || type == QEvent::MouseButtonPress) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            const auto edges = resizeEdges(dialog, mouse->position().toPoint());
+            if (type == QEvent::MouseMove) {
+                const auto shape = dialog->cursor().shape();
+                if (mouse->buttons() == Qt::NoButton && edges)
+                    dialog->setCursor(edgeCursor(edges));
+                else if (mouse->buttons() == Qt::NoButton && shape >= Qt::SizeVerCursor && shape <= Qt::SizeFDiagCursor)
+                    dialog->unsetCursor();
+                return false;
+            }
+            auto* handle = dialog->windowHandle();
+            if (mouse->button() != Qt::LeftButton || !handle)
+                return false;
+            if (edges)
+                return handle->startSystemResize(edges);
+            // The platform title bar is gone, so the strip that holds the title moves the window instead.
+            if (mouse->position().y() < 52)
+                return handle->startSystemMove();
+        }
+        return false;
     }
 };
 }

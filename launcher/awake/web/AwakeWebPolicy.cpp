@@ -40,13 +40,13 @@ bool externalUrl(const QUrl& url)
 bool actionAllowed(const QString& action)
 {
     static const QSet<QString> actions{
-        "create", "import", "linkManagerWorkspace", "edit", "folder", "accounts", "settings", "manage", "launch",
+        "linkManagerWorkspace", "folder", "launch",
         "rename", "changeGroup", "copy", "export", "delete", "kill", "installPack", "importArchive", "importLocal",
-        "launchOptions", "application", "logs", "legacy",
+        "logs",
         "addMicrosoft", "addOffline", "removeAccount", "setDefaultAccount", "refreshAccount", "createQuick",
         "windowMinimize", "windowMaximize", "windowClose",
         "openRootFolder", "openInstancesFolder", "openModsFolder", "openLogsFolder", "openJavaFolder", "openSkinsFolder",
-        "checkForUpdates", "clearMetadata", "reportBug", "about", "discord", "reddit", "matrix"
+        "checkForUpdates", "clearMetadata", "reportBug"
     };
     return actions.contains(action);
 }

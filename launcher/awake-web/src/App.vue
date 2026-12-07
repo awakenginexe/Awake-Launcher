@@ -17,7 +17,7 @@ import PackUpdateModal from './components/PackUpdateModal.vue';
 import PackVersionConfirmation from './components/PackVersionConfirmation.vue';
 import { formatPlaytime, formatLastPlayed } from './features/library/playtime.ts';
 
-const { state, status, selected, totalPlaytime, busy, failure, artwork, artworkLoading, artworkFailure, reducedMotion, systemMotion, t, connect, select, launch, action, preference, searchPacks, packVersions, minecraftVersions, browseArchive, localInstances, instanceDetails, instanceCommand, editorChange, accountsRequest, javaService, modService, skinService, gpuService, gpuChoice, continueGpuLaunch, updateService, packService, packChoice, decidePackUpdate, packConfirmation, confirmPackUpdate } = useLauncher();
+const { state, status, selected, totalPlaytime, busy, failure, artwork, artworkLoading, artworkFailure, reducedMotion, systemMotion, t, connect, select, launch, action, preference, searchPacks, packVersions, minecraftVersions, browseArchive, localInstances, instanceDetails, instanceCommand, editorChange, editorRequest, accountsRequest, javaService, modService, skinService, gpuService, gpuChoice, continueGpuLaunch, updateService, packService, packChoice, decidePackUpdate, packConfirmation, confirmPackUpdate } = useLauncher();
 const query = ref('');
 const group = ref('');
 const pinnedOnly = ref(false);
@@ -75,6 +75,13 @@ function openEditor(instance: Instance, section = 'overview') {
   if (instance.managerLinked && section !== 'log') return;
   closePopovers(); editorSection.value = section; editingInstance.value = instance;
 }
+// The native side asks for the console after a crash or when an instance cannot launch; an open editor keeps its unsaved work.
+watch(editorRequest, request => {
+  const instance = state.value.instances.find(item => item.id === request?.id);
+  if (!request || !instance || editingInstance.value) return;
+  closeContextMenu(); showAccounts.value = false; showSkins.value = false; showSettings.value = false; showCreate.value = false; showAppMenu.value = false;
+  openEditor(instance, request.section);
+});
 
 function openCreate(tab = 'custom') {
   createModalTab.value = tab;
@@ -399,7 +406,7 @@ onUnmounted(() => {
     </Transition>
 
     <Transition name="modal">
-      <InstanceEditorModal v-if="editorInstance" :key="editorInstance.id" :instance="editorInstance" :initial-section="editorSection" :change="editorChange" :busy="busy" :total-memory-mb="state.totalMemoryMb" :t="t" :details="instanceDetails" :command="instanceCommand" :java-service="javaService" :mod-service="modService" :pack-service="packService" @close="editingInstance = null" />
+      <InstanceEditorModal v-if="editorInstance" :key="editorInstance.id" :instance="editorInstance" :initial-section="editorSection" :change="editorChange" :busy="busy" :total-memory-mb="state.totalMemoryMb" :t="t" :details="instanceDetails" :command="instanceCommand" :minecraft-versions="minecraftVersions" :java-service="javaService" :mod-service="modService" :pack-service="packService" @close="editingInstance = null" />
     </Transition>
 
     <Transition name="modal" mode="out-in">

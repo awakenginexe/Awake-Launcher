@@ -19,6 +19,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QVBoxLayout>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QPushButton>
@@ -617,42 +618,20 @@ class AwakeWebShellTest : public QObject {
         QCOMPARE(folderUrl.toLocalFile(), QFileInfo(APPLICATION->instances()->getInstanceById(id)->instanceRoot()).absoluteFilePath());
         QDesktopServices::unsetUrlHandler("file");
     }
-    void nativeDialogsAndMenus()
+    void nativeRequestsOpenWebScreens()
     {
-        for (const auto& action : {QString("create"), QString("import"), QString("settings")}) {
-            bool opened = false;
-            QTimer closer;
-            closer.setInterval(20);
-            connect(&closer, &QTimer::timeout, this, [&opened] {
-                if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
-                    opened = true;
-                    dialog->reject();
-                }
-            });
-            closer.start();
-            QVERIFY(bridge->invokeAction(action, {}).value("ok").toBool());
-            QTRY_VERIFY_WITH_TIMEOUT(opened, 5000);
-            closer.stop();
-        }
-        QVERIFY(bridge->invokeAction("accounts", {}).value("ok").toBool());
+        APPLICATION->ShowGlobalSettings(window, "accounts");
         QTRY_VERIFY(evaluate("document.querySelector('.account-card-list') !== null").toBool());
         evaluate("document.querySelector('.modal-close-btn').click()");
         QTRY_VERIFY(evaluate("document.querySelector('.account-card-list') === null").toBool());
-        for (const auto& action : {QString("application"), QString("manage"), QString("launchOptions")}) {
-            bool opened = false;
-            QTimer closer;
-            closer.setInterval(20);
-            connect(&closer, &QTimer::timeout, this, [&opened] {
-                if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
-                    opened = true;
-                    menu->close();
-                }
-            });
-            closer.start();
-            QVERIFY(bridge->invokeAction(action, APPLICATION->settings()->get("SelectedInstance").toString()).value("ok").toBool());
-            QTRY_VERIFY_WITH_TIMEOUT(opened, 5000);
-            closer.stop();
-        }
+        // A crash or a console request opens the web console instead of the old instance window.
+        auto* instance = APPLICATION->instances()->getInstanceById(APPLICATION->settings()->get("SelectedInstance").toString());
+        QVERIFY(instance);
+        APPLICATION->showInstanceEditor(instance, "log");
+        QTRY_VERIFY(evaluate("document.querySelector('.instance-editor-window .platform-tab.is-active')?.dataset.section === 'log'").toBool());
+        for (auto* widget : QApplication::topLevelWidgets()) QVERIFY(!qobject_cast<InstanceWindow*>(widget) || !widget->isVisible());
+        evaluate("document.querySelector('.instance-editor-window .modal-close-btn').click()");
+        QTRY_VERIFY(evaluate("document.querySelector('.instance-editor-window') === null").toBool());
     }
     void standardDialogsUseThePopupLook()
     {
@@ -673,10 +652,37 @@ class AwakeWebShellTest : public QObject {
         box.close();
         QVERIFY(!bridge->isModalActive());
     }
+    void olderDialogsUseTheGlassPanel()
+    {
+        QDialog dialog(window);
+        dialog.setWindowTitle("Copy instance");
+        auto* layout = new QVBoxLayout(&dialog);
+        layout->addWidget(new QLabel("Name"));
+        dialog.resize(420, 240);
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        QVERIFY(dialog.windowFlags().testFlag(Qt::FramelessWindowHint));
+        QVERIFY(GetWindowLongPtrW(HWND(dialog.winId()), GWL_EXSTYLE) & WS_EX_LAYERED);
+        auto* title = dialog.findChild<QLabel*>("awakeDialogTitle");
+        QVERIFY(title && title->isVisible());
+        QCOMPARE(title->text(), dialog.windowTitle());
+        auto* close = dialog.findChild<QPushButton*>("awakeDialogClose");
+        QVERIFY(close && close->isVisible());
+        QVERIFY(close->geometry().right() < dialog.width());
+        // Only a modal dialog dims the library.
+        QVERIFY(!bridge->isModalActive());
+        dialog.hide();
+        dialog.setWindowModality(Qt::WindowModal);
+        dialog.show();
+        QVERIFY(bridge->isModalActive());
+        close->click();
+        QVERIFY(!dialog.isVisible());
+        QVERIFY(!bridge->isModalActive());
+    }
     void nativeEditorAndSuspension()
     {
         const auto id = APPLICATION->settings()->get("SelectedInstance").toString();
-        QVERIFY(bridge->invokeAction("edit", id).value("ok").toBool());
+        QVERIFY(bridge->instanceCommand(id, "openAdvanced", QVariantMap{{"section", "overview"}}).value("ok").toBool());
         InstanceWindow* editor = nullptr;
         QTRY_VERIFY(([&] {
             for (auto* widget : QApplication::topLevelWidgets())
@@ -769,15 +775,6 @@ int main(int argc, char** argv)
         Q_INIT_RESOURCE(awakelauncher);
         Q_INIT_RESOURCE(awake_translations);
         Q_INIT_RESOURCE(pe_light);
-        Q_INIT_RESOURCE(pe_dark);
-        Q_INIT_RESOURCE(pe_colored);
-        Q_INIT_RESOURCE(pe_blue);
-        Q_INIT_RESOURCE(breeze_dark);
-        Q_INIT_RESOURCE(breeze_light);
-        Q_INIT_RESOURCE(OSX);
-        Q_INIT_RESOURCE(iOS);
-        Q_INIT_RESOURCE(flat);
-        Q_INIT_RESOURCE(flat_white);
         Q_INIT_RESOURCE(shaders);
         QTimer::singleShot(0, &app, [&] {
             AwakeWebShellTest test;

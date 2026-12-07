@@ -15137,8 +15137,8 @@ Would you like to remove those existing saves as part of this update?</source>
     </message>
     <message>
       <location filename="src/launcher/filelink/FileLink.cpp" line="49" />
-      <source>a batch MKLINK program for windows to be used with prismlauncher</source>
-      <translation>與 PrismLauncher 一起使用的 Windows 的 MKLINK 程式</translation>
+      <source>a batch MKLINK program for windows to be used with Awake Launcher</source>
+      <translation>與 Awake Launcher 一起使用的 Windows 的 MKLINK 程式</translation>
     </message>
     <message>
       <location filename="src/launcher/ui/instanceview/VisualGroup.cpp" line="163" />

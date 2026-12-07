@@ -102,7 +102,7 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
 
     // NOTE: m_buttons must be initialized before PageContainer, because it indirectly accesses m_buttons through setSuggestedPack! Do not
     // move this below.
-    m_buttons = new QDialogButtonBox(QDialogButtonBox::Help | QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    m_buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
 
     m_container = new PageContainer(this, {}, this);
     m_container->useSidebarStyle(false);
@@ -128,12 +128,6 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
     cancelButton->setAutoDefault(false);
     cancelButton->setText(tr("Cancel"));
     connect(cancelButton, &QPushButton::clicked, this, &NewInstanceDialog::reject);
-
-    auto* helpButton = m_buttons->button(QDialogButtonBox::Help);
-    helpButton->setDefault(false);
-    helpButton->setAutoDefault(false);
-    helpButton->setText(tr("Help"));
-    connect(helpButton, &QPushButton::clicked, m_container, &PageContainer::help);
 
     if (!url.isEmpty()) {
         QUrl actualUrl(url);

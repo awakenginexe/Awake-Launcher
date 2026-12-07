@@ -12,13 +12,10 @@
 #include "minecraft/mod/ShaderPackFolderModel.h"
 #include "launch/LaunchTask.h"
 #include "launch/LogModel.h"
+#include "meta/Index.h"
+#include "meta/VersionList.h"
 #include "settings/SettingsObject.h"
 #include "settings/Setting.h"
-#include "ui/MainWindow.h"
-#include "ui/dialogs/ResourceDownloadDialog.h"
-#include "ui/dialogs/ProgressDialog.h"
-#include "ResourceDownloadTask.h"
-#include "tasks/ConcurrentTask.h"
 #include <QSet>
 #include <QApplication>
 #include <QClipboard>
@@ -36,6 +33,8 @@ namespace Awake::Web {
 namespace {
 QVariantMap failure(const QString& message, const QString& field = {}) { return {{"ok", false}, {"error", message}, {"field", field}}; }
 const QStringList sections{"overview", "log", "versions", "mods", "resourcepacks", "shaderpacks", "notes", "worlds", "screenshots", "settings", "otherlogs"};
+const QHash<QString, QString> loaderUids{{"Vanilla", {}}, {"NeoForge", "net.neoforged"}, {"Forge", "net.minecraftforge"},
+    {"Fabric", "net.fabricmc.fabric-loader"}, {"Quilt", "org.quiltmc.quilt-loader"}};
 ResourceFolderModel* resources(MinecraftInstance* instance, const QString& section)
 {
     if (section == "mods") return instance->loaderModList();
@@ -252,42 +251,16 @@ QVariantMap InstanceEditor::command(const QString& instanceId, const QString& na
             if (!model->setResourceEnabled({model->index(index, 0)}, options.value("enabled").toBool() ? EnableAction::ENABLE : EnableAction::DISABLE))
                 return failure(tr("The mod could not be changed."));
         } else if (!model->deleteResources({model->index(index, 0)})) return failure(tr("The selected file could not be removed."));
-    } else if (name == "downloadMods") {
-        if (instance->isRunning()) return failure(tr("Stop the game before adding files."));
-        if (m_contentDialogActive) return failure(tr("Finish the current file selection first."));
-        if (!instance->getPackProfile()->getModLoaders()) return failure(tr("Install a mod loader before downloading mods."));
-        m_contentDialogActive = true;
-        emit modalChanged(true);
-        QTimer::singleShot(0, this, [this, instanceId] {
-            QPointer<MinecraftInstance> target = APPLICATION->instances()->getInstanceById(instanceId);
-            if (!target || target->isRunning()) {
-                m_contentDialogActive = false;
-                emit modalChanged(false);
-                emit failed(tr("Stop the game before adding files."));
-                return;
-            }
-            auto* window = APPLICATION->showMainWindow(false);
-            auto* browser = ResourceDownload::ResourceDownloadDialog::createMod(window, target->loaderModList(), target);
-            connect(browser, &QDialog::finished, this, [this, instanceId, target, browser, window](int result) {
-                QString error;
-                if (result == QDialog::Accepted && target && !target->isRunning()) {
-                    ConcurrentTask tasks(tr("Download Mods"), APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
-                    for (const auto& task : browser->getTasks()) tasks.addTask(task);
-                    connect(&tasks, &Task::failed, this, [&error](const QString& message) { error = message; });
-                    ProgressDialog progress(window);
-                    progress.showSkipButton();
-                    progress.execWithTask(&tasks);
-                    if (error.isEmpty()) error = tasks.warnings().join('\n');
-                    if (target) target->loaderModList()->update();
-                } else if (result == QDialog::Accepted) error = tr("Stop the game before adding files.");
-                browser->deleteLater();
-                m_contentDialogActive = false;
-                emit modalChanged(false);
-                emit changed(instanceId, "mods");
-                if (!error.isEmpty()) emit failed(error);
-            });
-            browser->open();
-        });
+    } else if (name == "setGameVersion") {
+        if (instance->isRunning()) return failure(tr("Stop the game before changing its version."));
+        if (instance->isManagedPack()) return failure(tr("This modpack chooses its own versions. Update the modpack instead."));
+        const auto minecraft = options.value("minecraft").toString();
+        const auto loader = options.value("loader").toString();
+        if (!loaderUids.contains(loader)) return failure(tr("Choose a supported mod loader."));
+        const auto minecraftList = APPLICATION->metadataIndex()->get("net.minecraft");
+        if (!minecraftList->isLoaded() || !minecraftList->hasVersion(minecraft)) return failure(tr("Choose a Minecraft version from the list."));
+        if (m_versionChange || instance->getPackProfile()->getCurrentTask()) return failure(tr("This instance is already changing versions."));
+        changeGameVersion(instanceId, minecraft, loaderUids.value(loader));
         return {{"ok", true}, {"pending", true}};
     } else if (name == "addFiles") {
         if (instance->isRunning()) return failure(tr("Stop the game before adding files."));
@@ -326,5 +299,62 @@ QVariantMap InstanceEditor::command(const QString& instanceId, const QString& na
     } else return failure(tr("This editor action is not available."));
     emit changed(instanceId, section);
     return {{"ok", true}};
+}
+
+void InstanceEditor::changeGameVersion(const QString& instanceId, const QString& minecraft, const QString& loaderUid)
+{
+    m_versionChange = true;
+    // "versionChange" tells the editor the whole run is over; component edits along the way already report "versions".
+    const auto finish = [this, instanceId](const QString& error) {
+        m_versionChange = false;
+        if (!error.isEmpty()) emit failed(error);
+        emit changed(instanceId, "versionChange");
+    };
+    // Prism's resolver moves the loader and its mappings along with an important Minecraft change, so only the loader choice is ours.
+    const auto apply = [this, instanceId, minecraft, loaderUid, finish] {
+        auto* instance = APPLICATION->instances()->getInstanceById(instanceId);
+        if (!instance || instance->isRunning()) return finish(tr("Stop the game before changing its version."));
+        auto* profile = instance->getPackProfile();
+        QString loaderVersion;
+        if (!loaderUid.isEmpty()) {
+            const auto recommended = APPLICATION->metadataIndex()->get(loaderUid)->getRecommendedForMinecraft(minecraft);
+            if (!recommended) return finish(tr("This mod loader has no build for Minecraft %1.").arg(minecraft));
+            loaderVersion = recommended->descriptor();
+        }
+        for (const auto& uid : loaderUids)
+            if (!uid.isEmpty() && uid != loaderUid && profile->getComponent(uid)) profile->remove(uid);
+        if (!loaderUid.isEmpty()) profile->setComponentVersion(loaderUid, loaderVersion);
+        if (profile->getComponentVersion("net.minecraft") != minecraft) profile->setComponentVersion("net.minecraft", minecraft, true);
+        else profile->resolve(Net::Mode::Online);
+        const auto report = [instanceId, finish](const QString& failure) {
+            QStringList problems;
+            if (!failure.isEmpty()) problems.append(failure);
+            if (auto* target = APPLICATION->instances()->getInstanceById(instanceId)) {
+                auto* components = target->getPackProfile();
+                for (int i = 0; i < components->rowCount(); ++i)
+                    for (const auto& problem : components->getComponent(static_cast<size_t>(i))->getProblems())
+                        if (problem.m_severity == ProblemSeverity::Error) problems.append(problem.m_description);
+            }
+            finish(problems.join('\n'));
+        };
+        const auto update = profile->getCurrentTask();
+        if (!update) return report({});
+        connect(update.get(), &Task::finished, this, [report, resolver = update.get()] {
+            if (resolver->wasSuccessful()) report({});
+            else report(resolver->failReason().isEmpty() ? tr("The new version could not be installed.") : resolver->failReason());
+        });
+    };
+    const auto list = loaderUid.isEmpty() ? nullptr : APPLICATION->metadataIndex()->get(loaderUid);
+    if (!list || list->isLoaded()) return apply();
+    m_versionLoad = list->getLoadTask();
+    if (!m_versionLoad) return finish(tr("Mod loader versions are unavailable right now."));
+    connect(m_versionLoad.get(), &Task::finished, this, [this, apply, finish] {
+        const auto loaded = m_versionLoad && m_versionLoad->wasSuccessful();
+        const auto reason = m_versionLoad ? m_versionLoad->failReason() : QString();
+        m_versionLoad.reset();
+        if (loaded) apply();
+        else finish(reason.isEmpty() ? tr("Mod loader versions could not be downloaded.") : reason);
+    });
+    if (!m_versionLoad->isRunning()) m_versionLoad->start();
 }
 }

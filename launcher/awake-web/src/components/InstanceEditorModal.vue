@@ -16,6 +16,7 @@ import PackVersionPicker from './PackVersionPicker.vue';
 import PackLinkPicker from './PackLinkPicker.vue';
 import type { PackService } from './PackVersionPicker.vue';
 import type { InstalledPack } from '../features/library/packUpdates.ts';
+import type { CatalogResult, MinecraftVersion } from '../bridge/catalog.ts';
 
 interface Row { id: string; name: string; detail?: string; enabled?: boolean; status?: string }
 interface EditorSettings { minMemory: number; maxMemory: number; width: number; height: number; fullscreen: boolean; overrideMemory: boolean; overrideWindow: boolean; jvmArgs: string; jvmPreset: JvmPreset; useGlobalJvmArgs: boolean }
@@ -25,6 +26,7 @@ const props = defineProps<{
   instance: Instance; initialSection?: string; change?: { id: string; section: string } | null; busy: boolean; totalMemoryMb: number; t: (key: MessageKey) => string;
   details: (id: string, section: string) => Promise<unknown>;
   command: (id: string, command: string, payload?: unknown) => Promise<unknown>;
+  minecraftVersions: () => Promise<CatalogResult>;
   javaService: JavaService;
   modService: ModService;
   packService: PackService;
@@ -56,6 +58,15 @@ const filter = ref('');
 const pendingRemoval = ref<Row | null>(null);
 const pendingNavigation = ref<string | null>(null);
 const showModBrowser = ref(false);
+const loaderChoices = ['Vanilla', 'NeoForge', 'Forge', 'Fabric', 'Quilt'];
+const gameVersions = ref<MinecraftVersion[]>([]);
+const targetMinecraft = ref(props.instance.minecraftVersion);
+const targetLoader = ref(props.instance.loader || 'Vanilla');
+const showSnapshots = ref(false);
+const versionPending = ref(false);
+const versionChoices = computed(() => gameVersions.value.filter(item => showSnapshots.value || item.type === 'release' || item.version === targetMinecraft.value));
+const versionChanged = computed(() => targetMinecraft.value !== props.instance.minecraftVersion || targetLoader.value !== (props.instance.loader || 'Vanilla'));
+const versionLocked = computed(() => disabled.value || versionPending.value || props.instance.running || !gameVersions.value.length);
 const dialog = ref<HTMLElement>();
 const confirmation = ref<HTMLElement>();
 let navigationInvoker: HTMLElement | null = null;
@@ -123,6 +134,7 @@ async function load(quiet = false) {
     data.value = result;
     error.value = '';
     if (activeSection === 'notes') notes.value = savedNotes.value = result.text || '';
+    if (activeSection === 'versions' && !result.pack && !gameVersions.value.length) void loadGameVersions();
     if (['java', 'memory', 'settings'].includes(activeSection)) {
       settings.value = result.settings ? { ...result.settings } : null;
       localJvm = result.jvmConfig?.local ? { ...result.jvmConfig.local } : undefined;
@@ -188,6 +200,19 @@ async function saveAndContinue() {
   if (target === 'close') emit('close');
   else if (target) changeSection(target);
 }
+async function loadGameVersions() {
+  try {
+    const result = await props.minecraftVersions();
+    if (!closed) gameVersions.value = result.minecraftVersions;
+  } catch (reason) {
+    if (!closed) error.value = reason instanceof Error ? reason.message : String(reason);
+  }
+}
+async function changeVersion() {
+  if (!await run('setGameVersion', { minecraft: targetMinecraft.value, loader: targetLoader.value }, false)) return;
+  versionPending.value = true;
+  feedback.value = props.t('editorVersionChanging');
+}
 function toggleJvmInheritance() {
   const value = settings.value;
   if (!value) return;
@@ -229,8 +254,19 @@ function keyboard(event: KeyboardEvent) {
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
 }
 watch(() => props.instance.id, () => { pendingRemoval.value = null; void load(); });
+watch(() => [props.instance.minecraftVersion, props.instance.loader], () => {
+  targetMinecraft.value = props.instance.minecraftVersion;
+  targetLoader.value = props.instance.loader || 'Vanilla';
+});
 watch(() => props.change, change => {
   if (!change || change.id !== props.instance.id) return;
+  // 'versionChange' marks the end of a setGameVersion run; component edits during the run arrive as 'versions'.
+  if (change.section === 'versionChange') {
+    versionPending.value = false;
+    if (feedback.value === props.t('editorVersionChanging')) feedback.value = '';
+    if (section.value === 'versions' && !working.value) void load(true);
+    return;
+  }
   if (change.section === 'java' || !change.section) javaRevision.value++;
   const active = settingsSection.value ? 'settings' : section.value;
   if ((change.section === active || (active === 'overview' && change.section === 'versions') || !change.section) && !working.value && !dirty.value) void load(Boolean(data.value));
@@ -321,6 +357,17 @@ onUnmounted(() => {
             <template v-else>
               <PackVersionPicker v-if="section === 'versions' && data.pack" :id="instance.id" :pack="data.pack" :running="instance.running" :service="packService" :t="t" />
               <PackLinkPicker v-if="section === 'versions' && (!data.pack || data.pack.requiresLink)" :id="instance.id" :pack="data.pack" :running="instance.running" :busy="disabled" :service="packService" :t="t" @linked="load()" />
+              <div v-if="section === 'versions' && !data.pack" class="editor-settings editor-game-version">
+                <fieldset><legend>{{ t('editorGameVersion') }}</legend>
+                  <div class="editor-fields">
+                    <label>{{ t('versionLabel') }}<select v-model="targetMinecraft" class="glass-select" :disabled="versionLocked"><option v-if="!gameVersions.length" :value="targetMinecraft">{{ targetMinecraft || t('working') }}</option><option v-for="item in versionChoices" :key="item.version" :value="item.version">{{ item.version }}</option></select></label>
+                    <label>{{ t('loaderLabel') }}<select v-model="targetLoader" class="glass-select" :disabled="versionLocked"><option v-for="loader in loaderChoices" :key="loader" :value="loader">{{ loader }}</option></select></label>
+                  </div>
+                  <label class="check"><input v-model="showSnapshots" type="checkbox" :disabled="versionLocked" />{{ t('snapshots') }}</label>
+                  <p class="editor-hint">{{ instance.running ? t('editorStopGameVersion') : t('editorGameVersionHint') }}</p>
+                  <button class="btn-primary editor-change-version" :disabled="versionLocked || !versionChanged" @click="changeVersion">{{ t(versionPending ? 'editorVersionChanging' : 'editorChangeVersion') }}</button>
+                </fieldset>
+              </div>
               <div class="editor-toolbar"><input v-if="data.rows?.length" v-model="filter" class="glass-input editor-filter" type="search" :aria-label="t('editorSearchAria').replace('{section}', title)" :placeholder="t('editorSearchPlaceholder').replace('{section}', title.toLowerCase())" /><button v-if="fileSection" class="btn-subtle" :disabled="disabled || instance.running" @click="run('addFiles', { section })">{{ t('editorImportFiles') }}</button><button v-if="section === 'mods'" class="btn-subtle editor-download-mods" :disabled="disabled || instance.running" @click="showModBrowser = true">{{ t('editorDownloadMods') }}</button><button v-if="section !== 'versions'" class="btn-subtle" :disabled="disabled" @click="run('openFolder', { section }, false)">{{ t('folder') }}</button></div>
               <div v-if="pendingRemoval" class="editor-remove-confirm" role="alert"><p>{{ t('editorRemoveConfirm').replace('{name}', pendingRemoval.name) }}</p><button class="btn-subtle" :disabled="disabled" @click="pendingRemoval = null">{{ t('cancel') }}</button><button class="btn-subtle" :disabled="disabled" @click="run('removeFile', { section, id: pendingRemoval.id })">{{ t('editorRemoveFile') }}</button></div>
               <ul v-if="rows.length" class="editor-file-list"><li v-for="row in rows" :key="row.id" class="editor-file-row"><label v-if="section === 'mods' && typeof row.enabled === 'boolean'" class="editor-mod-toggle"><input type="checkbox" :checked="row.enabled" :disabled="disabled" :aria-label="t('editorEnableMod').replace('{name}', row.name)" @change="run('toggleMod', { id: row.id, enabled: ($event.target as HTMLInputElement).checked })" /></label><div class="editor-file-copy"><strong>{{ row.name }}</strong><p v-if="row.detail">{{ row.detail }}</p></div><span v-if="typeof row.enabled === 'boolean' || row.status" class="editor-file-status">{{ typeof row.enabled === 'boolean' ? t(row.enabled ? 'editorEnabled' : 'editorDisabled') : row.status }}</span><button v-if="fileSection" class="btn-subtle" :disabled="disabled" :aria-label="t('editorRemoveAria').replace('{name}', row.name)" @click="pendingRemoval = row">{{ t('editorRemove') }}</button></li></ul>

@@ -191,6 +191,8 @@ class Application : public QApplication {
     bool openJsonEditor(const QString& filename);
 
     InstanceWindow* showInstanceWindow(MinecraftInstance* instance, const QString& page = QString());
+    // Opens the web instance editor when the web frontend runs, else the native instance window. Sections: overview, log.
+    void showInstanceEditor(MinecraftInstance* instance, const QString& section);
     MainWindow* showMainWindow(bool minimized = false);
     ViewLogWindow* showLogWindow();
 
@@ -211,7 +213,6 @@ class Application : public QApplication {
     void updateAllowedChanged(bool status);
     void globalSettingsAboutToOpen();
     void globalSettingsApplied();
-    int currentCatChanged(int index);
 
     void oauthReplyRecieved(QVariantMap);
 

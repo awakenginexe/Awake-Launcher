@@ -4,6 +4,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QVariantMap>
+#include "tasks/Task.h"
 
 class QAbstractItemModel;
 class MinecraftInstance;
@@ -24,8 +25,11 @@ signals:
     void modalChanged(bool active);
 private:
     void observe(QAbstractItemModel* model, const QString& id, const QString& section);
+    void changeGameVersion(const QString& instanceId, const QString& minecraft, const QString& loaderUid);
     QPointer<Assets> m_assets;
     QSet<QAbstractItemModel*> m_observed;
+    Task::Ptr m_versionLoad;
     bool m_contentDialogActive = false;
+    bool m_versionChange = false;
 };
 }

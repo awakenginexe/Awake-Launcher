@@ -59,7 +59,7 @@ class AwakeLibraryTest : public QObject {
         auto* window = APPLICATION->showMainWindow(false);
         APPLICATION->settings()->set("MenuBarInsteadOfToolBar", false);
         QVERIFY(QMetaObject::invokeMethod(window, "globalSettingsClosed", Qt::DirectConnection));
-        for (const auto& name : { "mainToolBar", "newsToolBar", "instanceToolBar" }) {
+        for (const auto& name : { "mainToolBar", "instanceToolBar" }) {
             auto* toolbar = window->findChild<QToolBar*>(name);
             QVERIFY(toolbar);
             QVERIFY(!toolbar->isVisible());
@@ -296,16 +296,7 @@ int main(int argc, char** argv)
         Q_INIT_RESOURCE(documents);
         Q_INIT_RESOURCE(awakelauncher);
         Q_INIT_RESOURCE(awake_translations);
-        Q_INIT_RESOURCE(pe_dark);
         Q_INIT_RESOURCE(pe_light);
-        Q_INIT_RESOURCE(pe_colored);
-        Q_INIT_RESOURCE(pe_blue);
-        Q_INIT_RESOURCE(breeze_dark);
-        Q_INIT_RESOURCE(breeze_light);
-        Q_INIT_RESOURCE(OSX);
-        Q_INIT_RESOURCE(iOS);
-        Q_INIT_RESOURCE(flat);
-        Q_INIT_RESOURCE(flat_white);
         Q_INIT_RESOURCE(shaders);
         QTimer temporaryPathWarning;
         temporaryPathWarning.setInterval(20);
