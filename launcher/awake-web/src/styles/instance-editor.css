@@ -38,7 +38,8 @@
 .editor-settings .check { font-size: .8rem; margin: 4px 0 12px; }
 .editor-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
 .editor-fields label { display: grid; gap: 6px; min-width: 0; font-size: .78rem; color: var(--text-secondary); }
-.editor-fields input { width: 100%; min-width: 0; }
+.editor-fields input, .editor-fields select { width: 100%; min-width: 0; }
+.editor-game-version .btn-primary { margin-top: 12px; }
 .editor-remove-confirm { padding: 12px; border: 1px solid rgba(248,113,113,.4); border-radius: 8px; font-size: .84rem; overflow-wrap: anywhere; }
 .editor-remove-confirm p { margin: 0 0 10px; }
 .editor-remove-confirm button + button { margin-left: 8px; }

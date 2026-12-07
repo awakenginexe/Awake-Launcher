@@ -79,6 +79,7 @@ signals:
     void catalogFinished(QString requestId, QVariantMap response);
     void modProgress(QString requestId, QVariantMap state);
     void editorChanged(QString id, QString section);
+    void editorRequested(QString id, QString section);
     void accountsRequested();
 private:
     QVariantMap fail(const QString& operation, const QString& detail);

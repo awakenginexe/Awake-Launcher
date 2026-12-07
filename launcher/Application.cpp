@@ -67,7 +67,6 @@
 #include "ui/pages/BasePageProvider.h"
 #include "ui/pages/global/APIPage.h"
 #include "ui/pages/global/AccountListPage.h"
-#include "ui/pages/global/AppearancePage.h"
 #include "ui/pages/global/ExternalToolsPage.h"
 #include "ui/pages/global/JavaPage.h"
 #include "ui/pages/global/LanguagePage.h"
@@ -81,7 +80,6 @@
 #include "ui/setupwizard/LoginWizardPage.h"
 #include "ui/setupwizard/PasteWizardPage.h"
 #include "ui/setupwizard/SetupWizard.h"
-#include "ui/setupwizard/ThemeWizardPage.h"
 
 #include "ui/dialogs/CustomMessageBox.h"
 
@@ -683,7 +681,6 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->registerSetting("AwakeCompactLibrary", false);
         m_settings->registerSetting("AwakePinnedInstances", QStringList());
         m_settings->registerSetting("AwakeReduceMotion", false);
-        m_settings->registerSetting("BackgroundCat", QString("kitteh"));
 
         // Remembered state
         m_settings->registerSetting("LastUsedGroupForNewInstance", QString());
@@ -842,12 +839,6 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->registerSetting({ "PreLoadCommand", "PreLoadCmd" }, "");
         m_settings->registerSetting({ "PreLaunchCommand", "PreLaunchCmd" }, "");
         m_settings->registerSetting({ "PostExitCommand", "PostExitCmd" }, "");
-
-        // The cat
-        m_settings->registerSetting("EnableCat", true);
-        m_settings->registerSetting("TheCat", false);
-        m_settings->registerSetting("CatOpacity", 100);
-        m_settings->registerSetting("CatFit", "fit");
 
         m_settings->registerSetting("StatusBarVisible", false);
 
@@ -1314,27 +1305,14 @@ bool Application::createSetupWizard()
                    !settings()->get("AutomaticJavaSwitch").toBool() && !settings()->get("UserAskedAboutAutomaticJavaDownload").toBool();
     bool languageRequired = settings()->get("Language").toString().isEmpty();
     bool pasteInterventionRequired = settings()->get("PastebinURL") != "";
-    bool validWidgets = m_themeManager->isValidApplicationTheme(settings()->get("ApplicationTheme").toString());
-    bool validIcons = m_themeManager->isValidIconTheme(settings()->get("IconTheme").toString());
+    // Only the Awake look ships now, so a theme picked in Prism falls back to it instead of asking.
+    if (!m_themeManager->isValidApplicationTheme(settings()->get("ApplicationTheme").toString()))
+        settings()->reset("ApplicationTheme");
+    if (!m_themeManager->isValidIconTheme(settings()->get("IconTheme").toString()))
+        settings()->reset("IconTheme");
     bool login = !m_accounts->anyAccountIsValid() && (capabilities().testAnyFlags(Application::SupportsMSA));
-    bool themeInterventionRequired = !validWidgets || !validIcons;
-    bool wizardRequired = javaRequired || languageRequired || pasteInterventionRequired || themeInterventionRequired || askjava || login;
+    bool wizardRequired = javaRequired || languageRequired || pasteInterventionRequired || askjava || login;
     if (wizardRequired) {
-        // set default theme after going into theme wizard
-        if (!validIcons) {
-            settings()->set("IconTheme", QString("pe_colored"));
-        }
-        if (!validWidgets) {
-#if defined(Q_OS_WIN32) || defined(Q_OS_MACOS)
-            const QString style =
-                QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark ? QStringLiteral("dark") : QStringLiteral("bright");
-#else
-            const QString style = QStringLiteral("system");
-#endif
-
-            settings()->set("ApplicationTheme", style);
-        }
-
         m_themeManager->applyCurrentlySelectedTheme(true);
 
         SetupWizard setupWizard;
@@ -1350,10 +1328,6 @@ bool Application::createSetupWizard()
 
         if (pasteInterventionRequired) {
             setupWizard.addPage(new PasteWizardPage(&setupWizard));
-        }
-
-        if (themeInterventionRequired) {
-            setupWizard.addPage(new ThemeWizardPage(&setupWizard));
         }
 
         if (login) {
@@ -1483,7 +1457,7 @@ void Application::performMainStartupAction()
         auto* inst = instances()->getInstanceById(m_instanceIdToShowWindowOf);
         if (inst) {
             qDebug() << "<> Showing window of instance " << m_instanceIdToShowWindowOf;
-            showInstanceWindow(inst);
+            showInstanceEditor(inst, "overview");
             return;
         }
     }
@@ -1744,10 +1718,10 @@ bool Application::launch(MinecraftInstance* instance,
         QMetaObject::invokeMethod(controller.get(), &Task::start, Qt::QueuedConnection);
         return true;
     } else if (instance->isRunning()) {
-        showInstanceWindow(instance, "console");
+        showInstanceEditor(instance, "log");
         return true;
     } else if (instance->canEdit()) {
-        showInstanceWindow(instance);
+        showInstanceEditor(instance, "overview");
         return true;
     }
     return false;
@@ -1899,6 +1873,12 @@ ViewLogWindow* Application::showLogWindow()
         m_openWindows++;
     }
     return m_viewLogWindow;
+}
+
+void Application::showInstanceEditor(MinecraftInstance* instance, const QString& section)
+{
+    if (!instance || showMainWindow(false)->openWebEditor(instance->id(), section)) return;
+    showInstanceWindow(instance, section == "log" ? QStringLiteral("console") : QString());
 }
 
 InstanceWindow* Application::showInstanceWindow(MinecraftInstance* instance, const QString& page)

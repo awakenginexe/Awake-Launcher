@@ -391,7 +391,7 @@ QString Theme::appStyleSheet()
         QCheckBox::indicator:checked {
             background: #2563eb;
             border-color: #60a5fa;
-            image: url(:/icons/flat/scalable/status-good.svg);
+            image: url(:/awake/icons/check.svg);
         }
         QRadioButton::indicator {
             width: 15px;

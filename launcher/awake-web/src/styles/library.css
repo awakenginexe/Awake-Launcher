@@ -1597,10 +1597,6 @@ body:has(.launcher .modal-overlay) > .themed-select-menu {
   gap: 8px;
 }
 
-.menu-card-grid.community-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
 .menu-grid-btn {
   display: flex;
   align-items: center;
@@ -1626,9 +1622,11 @@ body:has(.launcher .modal-overlay) > .themed-select-menu {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 
-.menu-grid-btn .btn-icon {
-  font-size: 1.05rem;
-  line-height: 1;
+.menu-grid-btn .menu-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: #93c5fd;
 }
 
 .menu-grid-btn .btn-label {

@@ -104,10 +104,6 @@ Config::Config()
         VERSION_CHANNEL = "unknown";
     }
 
-    NEWS_RSS_URL = "@Launcher_NEWS_RSS_URL@";
-    NEWS_OPEN_URL = "@Launcher_NEWS_OPEN_URL@";
-    WIKI_URL = "@Launcher_WIKI_URL@";
-    HELP_URL = "@Launcher_HELP_URL@";
     LOGIN_CALLBACK_URL = "@Launcher_LOGIN_CALLBACK_URL@";
     IMGUR_CLIENT_ID = "@Launcher_IMGUR_CLIENT_ID@";
     MSA_CLIENT_ID = "@Launcher_MSA_CLIENT_ID@";
@@ -122,9 +118,6 @@ Config::Config()
     BUG_TRACKER_URL = "@Launcher_BUG_TRACKER_URL@";
     TRANSLATIONS_URL = "@Launcher_TRANSLATIONS_URL@";
     TRANSLATION_FILES_URL = "@Launcher_TRANSLATION_FILES_URL@";
-    MATRIX_URL = "@Launcher_MATRIX_URL@";
-    DISCORD_URL = "@Launcher_DISCORD_URL@";
-    SUBREDDIT_URL = "@Launcher_SUBREDDIT_URL@";
 }
 
 QString Config::versionString() const

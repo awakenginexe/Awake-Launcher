@@ -8422,7 +8422,9 @@ Reason:
       <source>Unsupported Modrinth link.
 
 Awake Launcher currently only supports modpack links such as modrinth://modpack/fabulously-optimized.</source>
-      <translation type="unfinished" />
+      <translation>ลิงก์ Modrinth นี้ไม่รองรับ
+
+ขณะนี้ Awake Launcher รองรับเฉพาะลิงก์ม็อดแพ็ก เช่น modrinth://modpack/fabulously-optimized</translation>
     </message>
     <message>
       <location filename="src/launcher/ui/MainWindow.cpp" line="1026" />
@@ -12749,8 +12751,8 @@ Would you like to remove those existing saves as part of this update?</source>
     </message>
     <message>
       <location filename="src/launcher/filelink/FileLink.cpp" line="49" />
-      <source>a batch MKLINK program for windows to be used with prismlauncher</source>
-      <translation>โปรแกรม MKLINK สำหรับ Windows ที่จะใช้งานร่วมกับ prismlauncher</translation>
+      <source>a batch MKLINK program for windows to be used with Awake Launcher</source>
+      <translation>โปรแกรม MKLINK สำหรับ Windows ที่จะใช้งานร่วมกับ Awake Launcher</translation>
     </message>
     <message>
       <location filename="src/launcher/ui/instanceview/VisualGroup.cpp" line="163" />

@@ -6,10 +6,7 @@ import type { JvmPreset } from './jvm.ts';
 
 export type SortMode = 'Name' | 'LastLaunch' | 'TotalTimePlayed';
 export type Action =
-  | 'create'
-  | 'import'
   | 'linkManagerWorkspace'
-  | 'edit'
   | 'folder'
   | 'launch'
   | 'rename'
@@ -18,13 +15,7 @@ export type Action =
   | 'export'
   | 'delete'
   | 'kill'
-  | 'accounts'
-  | 'settings'
-  | 'manage'
-  | 'launchOptions'
-  | 'application'
   | 'logs'
-  | 'legacy'
   | 'addMicrosoft'
   | 'addOffline'
   | 'removeAccount'
@@ -45,11 +36,7 @@ export type Action =
   | 'openSkinsFolder'
   | 'checkForUpdates'
   | 'clearMetadata'
-  | 'reportBug'
-  | 'about'
-  | 'discord'
-  | 'reddit'
-  | 'matrix';
+  | 'reportBug';
 
 export type PreferenceKey =
   | 'compact'

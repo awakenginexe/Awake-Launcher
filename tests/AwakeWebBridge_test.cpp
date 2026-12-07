@@ -73,7 +73,6 @@
 #include "minecraft/Component.h"
 #include "ui/widgets/JavaSettingsWidget.h"
 #include "ui/dialogs/BlockedModsDialog.h"
-#include "ui/dialogs/ResourceDownloadDialog.h"
 #include <QStandardPaths>
 #include <QTemporaryFile>
 #include "ui/dialogs/AwakePopupDialog.h"
@@ -1143,30 +1142,19 @@ version="fixture-version"
         config->set("OverrideMemory", false);
         config->set("OverrideWindow", false);
     }
-    void downloadModsOpensExistingProviderBrowser()
+    void gameVersionChangeRejectsInvalidRequests()
     {
         Assets assets;
         Bridge bridge(&assets, [](const QString&) { return true; }, [](const QString&, const QString&) { return QVariantMap{{"ok", true}}; });
         auto* instance = APPLICATION->instances()->getInstanceById("two");
+        const QVariantMap request{{"minecraft", "1.21.1"}, {"loader", "Fabric"}};
         instance->setRunning(true);
-        QVERIFY(!bridge.instanceCommand("two", "downloadMods", {}).value("ok").toBool());
+        QVERIFY(!bridge.instanceCommand("two", "setGameVersion", request).value("ok").toBool());
         instance->setRunning(false);
-        const auto result = bridge.instanceCommand("two", "downloadMods", {});
-        QVERIFY(result.value("ok").toBool());
-        QVERIFY(result.value("pending").toBool());
-        QPointer<ResourceDownload::ResourceDownloadDialog> browser;
-        const auto findBrowser = [&] {
-            for (auto* widget : QApplication::topLevelWidgets())
-                if (auto* dialog = qobject_cast<ResourceDownload::ResourceDownloadDialog*>(widget)) browser = dialog;
-            return !browser.isNull();
-        };
-        QTRY_VERIFY(findBrowser());
-        QVERIFY(browser->isVisible());
-        QVERIFY(!browser->getPages().isEmpty());
-        QVERIFY(!bridge.instanceCommand("two", "downloadMods", {}).value("ok").toBool());
-        browser->reject();
-        QTRY_VERIFY(browser.isNull());
-        QVERIFY(bridge.instanceCommand("two", "saveNotes", "After mod browser closes").value("ok").toBool());
+        QVERIFY(!bridge.instanceCommand("two", "setGameVersion", QVariantMap{{"minecraft", "1.21.1"}, {"loader", "LiteLoader"}}).value("ok").toBool());
+        QVERIFY(!bridge.instanceCommand("two", "setGameVersion", QVariantMap{{"minecraft", "not-a-version"}, {"loader", "Vanilla"}}).value("ok").toBool());
+        QVERIFY(!bridge.instanceCommand("two", "setGameVersion", "1.21.1").value("ok").toBool());
+        QVERIFY(bridge.instanceCommand("two", "saveNotes", "After version checks").value("ok").toBool());
     }
     void nativeJvmEditsActivateCustomPreset()
     {
@@ -1663,13 +1651,14 @@ version="fixture-version"
         QCOMPARE(APPLICATION->settings()->get("SelectedInstance").toString(), QString("one"));
         QVERIFY(!bridge.selectInstance("missing").value("ok").toBool());
         QVERIFY(!bridge.launchInstance("missing").value("ok").toBool());
-        QVERIFY(!bridge.invokeAction("edit", "missing").value("ok").toBool());
+        QVERIFY(!bridge.invokeAction("rename", "missing").value("ok").toBool());
+        QVERIFY(!bridge.invokeAction("settings", {}).value("ok").toBool());
         QVERIFY(!bridge.invokeAction("executeCommand", "one").value("ok").toBool());
         QVERIFY(!bridge.setPreference("JavaPath", "/arbitrary").value("ok").toBool());
         QVERIFY(bridge.setPreference("pin", QVariantMap{{"id", "one"}, {"pinned", true}}).value("ok").toBool());
         QVERIFY(APPLICATION->settings()->get("AwakePinnedInstances").toStringList().contains("one"));
         QCOMPARE(actions, 0);
-        QVERIFY(bridge.invokeAction("settings", {}).value("ok").toBool());
+        QVERIFY(bridge.invokeAction("openRootFolder", {}).value("ok").toBool());
         QVERIFY(!bridge.selectInstance("two").value("ok").toBool());
         QTRY_COMPARE(actions, 1);
         const auto previousSeen = APPLICATION->settings()->get("AwakeGpuChoiceSeen");
@@ -2087,15 +2076,6 @@ int main(int argc, char** argv)
         Q_INIT_RESOURCE(awakelauncher);
         Q_INIT_RESOURCE(awake_translations);
         Q_INIT_RESOURCE(pe_light);
-        Q_INIT_RESOURCE(pe_dark);
-        Q_INIT_RESOURCE(pe_colored);
-        Q_INIT_RESOURCE(pe_blue);
-        Q_INIT_RESOURCE(breeze_dark);
-        Q_INIT_RESOURCE(breeze_light);
-        Q_INIT_RESOURCE(OSX);
-        Q_INIT_RESOURCE(iOS);
-        Q_INIT_RESOURCE(flat);
-        Q_INIT_RESOURCE(flat_white);
         Q_INIT_RESOURCE(shaders);
         QTimer temporaryWarning;
         temporaryWarning.setInterval(20);

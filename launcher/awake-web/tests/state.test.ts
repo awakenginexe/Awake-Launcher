@@ -24,7 +24,7 @@ function environment(overrides: Record<string, unknown> = {}) {
     launchInstance: (_id: string, callback: (value: unknown) => void) => callback({ ok: true }),
     instanceDetails: (_id: string, _section: string, callback: (value: unknown) => void) => callback({ ok: true }),
     setPreference: (_key: string, _value: unknown, callback: (value: unknown) => void) => callback({ ok: true }),
-    stateChanged, artworkChanged, operationFailed, catalogFinished: new Signal(), editorChanged: new Signal(), accountsRequested: new Signal(), ...overrides,
+    stateChanged, artworkChanged, operationFailed, catalogFinished: new Signal(), editorChanged: new Signal(), editorRequested: new Signal(), accountsRequested: new Signal(), ...overrides,
   };
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { qt: { webChannelTransport: {} }, QWebChannel: class { constructor(_transport: unknown, callback: (channel: unknown) => void) { callback({ objects: { awake: native } }); } } } });
   Object.defineProperty(globalThis, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
@@ -148,6 +148,16 @@ test('native account requests open once per signal and disconnect on disposal', 
   fixture.scope.stop();
   fixture.native.accountsRequested.emit();
   assert.equal(fixture.launcher.accountsRequest.value, 1);
+});
+
+test('native editor requests carry the instance and section and ignore malformed payloads', async () => {
+  const fixture = environment();
+  await fixture.launcher.connect();
+  fixture.native.editorRequested.emit('two', 'log');
+  assert.deepEqual(fixture.launcher.editorRequest.value, { id: 'two', section: 'log' });
+  fixture.native.editorRequested.emit(2, 'log');
+  assert.deepEqual(fixture.launcher.editorRequest.value, { id: 'two', section: 'log' });
+  fixture.scope.stop();
 });
 
 test('pack launch choices persist only the requested reminder and skip this time checks again', async () => {

@@ -98,7 +98,6 @@
 #include <minecraft/auth/AccountList.h>
 #include <net/ApiRequest.h>
 #include <net/NetJob.h>
-#include <news/NewsChecker.h>
 #include <tools/BaseProfiler.h>
 #include <updater/ExternalUpdater.h>
 #include "InstanceWindow.h"
@@ -121,14 +120,11 @@
 #include "meta/VersionList.h"
 #include <QJsonDocument>
 #include <QJsonObject>
-#include "ui/dialogs/NewsDialog.h"
 #include "ui/dialogs/ProgressDialog.h"
 #include "ui/dialogs/skins/SkinManageDialog.h"
 #include "ui/instanceview/InstanceDelegate.h"
 #include "ui/instanceview/InstanceProxyModel.h"
 #include "ui/instanceview/InstanceView.h"
-#include "ui/themes/ITheme.h"
-#include "ui/themes/ThemeManager.h"
 #include "ui/widgets/LabeledToolButton.h"
 #include "ui/widgets/PageContainer.h"
 
@@ -146,7 +142,6 @@
 #include "modplatform/flame/FlameModIndex.h"
 #include "modplatform/modrinth/ModrinthAPI.h"
 
-#include "KonamiCode.h"
 #include "awake/LibraryDelegate.h"
 #include "awake/LibraryWidget.h"
 #ifdef AWAKE_WEB_ENABLED
@@ -248,9 +243,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     // hide, disable and show stuff
     {
         ui->actionReportBug->setVisible(!BuildConfig.BUG_TRACKER_URL.isEmpty());
-        ui->actionMATRIX->setVisible(!BuildConfig.MATRIX_URL.isEmpty());
-        ui->actionDISCORD->setVisible(!BuildConfig.DISCORD_URL.isEmpty());
-        ui->actionREDDIT->setVisible(!BuildConfig.SUBREDDIT_URL.isEmpty());
 
         ui->actionCheckUpdate->setVisible(APPLICATION->updaterEnabled());
 
@@ -278,17 +270,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 
     // add the toolbar toggles to the view menu
     ui->viewMenu->addAction(ui->instanceToolBar->toggleViewAction());
-    ui->viewMenu->addAction(ui->newsToolBar->toggleViewAction());
 
-    updateThemeMenu();
     updateMainToolBar();
-    ui->actionMATRIX->setVisible(!BuildConfig.MATRIX_URL.isEmpty());
-    ui->actionDISCORD->setVisible(!BuildConfig.DISCORD_URL.isEmpty());
-    ui->actionREDDIT->setVisible(!BuildConfig.SUBREDDIT_URL.isEmpty());
-    if (BuildConfig.NEWS_RSS_URL.isEmpty()) {
-        ui->newsToolBar->hide();
-        ui->newsToolBar->toggleViewAction()->setVisible(false);
-    }
     // OSX magic.
     setUnifiedTitleAndToolBarOnMac(true);
 
@@ -305,27 +288,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
         // FIXME: This is kinda weird. and bad. We need some kind of managed shutdown.
         auto q = new QShortcut(QKeySequence::Quit, this);
         connect(q, &QShortcut::activated, APPLICATION, &Application::quit);
-    }
-
-    // Konami Code
-    {
-        secretEventFilter = new KonamiCode(this);
-        connect(secretEventFilter, &KonamiCode::triggered, this, &MainWindow::konamiTriggered);
-    }
-
-    // Add the news label to the news toolbar.
-    {
-        m_newsChecker.reset(new NewsChecker(APPLICATION->network(), BuildConfig.NEWS_RSS_URL));
-        newsLabel = new QToolButton();
-        newsLabel->setIcon(QIcon::fromTheme("news"));
-        newsLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-        newsLabel->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        newsLabel->setFocusPolicy(Qt::NoFocus);
-        ui->newsToolBar->insertWidget(ui->actionMoreNews, newsLabel);
-
-        connect(newsLabel, &QAbstractButton::clicked, this, &MainWindow::newsButtonClicked);
-        connect(m_newsChecker.get(), &NewsChecker::newsLoaded, this, &MainWindow::updateNewsLabel);
-        updateNewsLabel();
     }
 
     // Empty-library initialization can clear the selection immediately.
@@ -462,15 +424,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
             m_library->focusSearch();
         });
     }
-    // The cat background
-    {
-        // set the cat action priority here so you can still see the action in qt designer
-        ui->actionCAT->setPriority(QAction::LowPriority);
-        updateCatState();
-        connect(ui->actionCAT, &QAction::toggled, this, &MainWindow::onCatToggled);
-        connect(APPLICATION, &Application::currentCatChanged, this, &MainWindow::onCatChanged);
-    }
-
     // Togglable status bar
     {
         bool statusBarVisible = APPLICATION->settings()->get("StatusBarVisible").toBool();
@@ -527,12 +480,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     // TODO: refresh accounts here?
     // auto accounts = APPLICATION->accounts();
 
-    // load the news
-    {
-        m_newsChecker->reloadNews();
-        updateNewsLabel();
-    }
-
     if (APPLICATION->updaterEnabled()) {
         bool updatesAllowed = APPLICATION->updatesAreAllowed();
         updatesAllowedChanged(updatesAllowed);
@@ -556,7 +503,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 
     retranslateUi();
     ui->mainToolBar->hide();
-    ui->newsToolBar->hide();
     ui->instanceToolBar->hide();
     setMinimumSize(m_webMode ? QSize(1320, 780) : QSize(900, 620));
     resize(m_webMode ? QSize(1320, 780) : QSize(1024, 580));
@@ -630,28 +576,46 @@ void MainWindow::showWidgetFrontend(const QString& reason)
 bool MainWindow::openWebAccounts()
 {
 #ifdef AWAKE_WEB_ENABLED
-    if (!m_webMode || !m_webBridge) return false;
-    const auto request = [bridge = m_webBridge] {
-        QTimer::singleShot(0, bridge, [bridge] { emit bridge->accountsRequested(); });
-    };
-    if (m_webShell->isReady()) request();
-    else connect(m_webBridge, &Awake::Web::Bridge::ready, m_webBridge, request, Qt::SingleShotConnection);
-    return true;
+    return requestWeb([](Awake::Web::Bridge* bridge) { emit bridge->accountsRequested(); });
 #else
     return false;
 #endif
 }
 
+bool MainWindow::openWebEditor(const QString& instanceId, const QString& section)
+{
+#ifdef AWAKE_WEB_ENABLED
+    return requestWeb([instanceId, section](Awake::Web::Bridge* bridge) { emit bridge->editorRequested(instanceId, section); });
+#else
+    Q_UNUSED(instanceId);
+    Q_UNUSED(section);
+    return false;
+#endif
+}
+
+#ifdef AWAKE_WEB_ENABLED
+bool MainWindow::requestWeb(const std::function<void(Awake::Web::Bridge*)>& signal)
+{
+    if (!m_webMode || !m_webBridge) return false;
+    const auto request = [bridge = m_webBridge, signal] {
+        QTimer::singleShot(0, bridge, [bridge, signal] { signal(bridge); });
+    };
+    if (m_webShell->isReady()) request();
+    else connect(m_webBridge, &Awake::Web::Bridge::ready, m_webBridge, request, Qt::SingleShotConnection);
+    return true;
+}
+#endif
+
 QVariantMap MainWindow::invokeWebAction(const QString& action, const QString& id)
 {
     const auto ok = [] { return QVariantMap{{"ok", true}}; };
     const auto fail = [](const QString& error) { return QVariantMap{{"ok", false}, {"error", error}}; };
-    const bool needsInstance = QStringList{"launch", "edit", "folder", "manage", "launchOptions", "rename", "changeGroup", "copy", "export", "delete", "kill"}.contains(action);
+    const bool needsInstance = QStringList{"launch", "folder", "rename", "changeGroup", "copy", "export", "delete", "kill"}.contains(action);
     if (needsInstance) {
         if (!APPLICATION->instances()->getInstanceById(id)) return fail(tr("This instance no longer exists."));
         setSelectedInstanceById(id);
         if (!m_selectedInstance || m_selectedInstance->id() != id) return fail(tr("The instance could not be selected."));
-        if (m_selectedInstance->isManagerLinked() && QStringList{"copy", "export", "delete", "edit", "manage"}.contains(action))
+        if (m_selectedInstance->isManagerLinked() && QStringList{"copy", "export", "delete"}.contains(action))
             return fail(tr("Manage this workspace's mods and files in Awake Modpack Manager."));
     }
     if (action == "linkManagerWorkspace") {
@@ -660,12 +624,6 @@ QVariantMap MainWindow::invokeWebAction(const QString& action, const QString& id
     } else if (action == "launch") {
         if (m_selectedInstance->isRunning() || !m_selectedInstance->canLaunch()) return fail(tr("This instance cannot be launched right now."));
         ui->actionLaunchInstance->trigger();
-    } else if (action == "create") {
-        ui->actionAddInstance->trigger();
-    } else if (action == "import") {
-        addInstance({}, {}, "import");
-    } else if (action == "edit") {
-        ui->actionEditInstance->trigger();
     } else if (action == "folder") {
         ui->actionViewSelectedInstFolder->trigger();
     } else if (action == "rename") {
@@ -718,8 +676,6 @@ QVariantMap MainWindow::invokeWebAction(const QString& action, const QString& id
         ui->actionDeleteInstance->trigger();
     } else if (action == "kill") {
         ui->actionKillInstance->trigger();
-    } else if (action == "settings") {
-        ui->actionSettings->trigger();
     } else if (action == "logs") {
         if (!m_webMode) {
             APPLICATION->showLogWindow()->show();
@@ -767,8 +723,6 @@ QVariantMap MainWindow::invokeWebAction(const QString& action, const QString& id
             dialog.panelLayout()->addLayout(buttons);
             dialog.exec();
         }
-    } else if (action == "accounts") {
-        on_actionManageAccounts_triggered();
     } else if (action == "addMicrosoft") {
         auto account = MSALoginDialog::newAccount(this);
         if (account) {
@@ -847,31 +801,6 @@ QVariantMap MainWindow::invokeWebAction(const QString& action, const QString& id
     } else if (action == "reportBug") {
         on_actionReportBug_triggered();
         return ok();
-    } else if (action == "about") {
-        on_actionAbout_triggered();
-        return ok();
-    } else if (action == "discord") {
-        on_actionDISCORD_triggered();
-        return ok();
-    } else if (action == "reddit") {
-        on_actionREDDIT_triggered();
-        return ok();
-    } else if (action == "matrix") {
-        on_actionMATRIX_triggered();
-        return ok();
-    } else if (action == "application") {
-        auto* reduceMotion = findChild<QAction*>("awakeReduceMotion");
-        auto* applicationMenu = reduceMotion ? qobject_cast<QMenu*>(reduceMotion->parent()) : nullptr;
-        if (!applicationMenu) return fail(tr("The application menu is not available."));
-        applicationMenu->exec(mapToGlobal(QPoint(24, 40)));
-    } else if (action == "launchOptions") {
-        updateLaunchButton();
-        ui->actionLaunchInstance->menu()->exec(mapToGlobal(QPoint(width() - 280, height() - 170)));
-    } else if (action == "manage") {
-        QMenu menu(this);
-        menu.addActions({ui->actionRenameInstance, ui->actionChangeInstIcon, ui->actionChangeInstGroup, ui->actionCopyInstance,
-                         ui->actionExportInstance, ui->actionCreateInstanceShortcut, ui->actionKillInstance, ui->actionDeleteInstance});
-        menu.exec(mapToGlobal(QPoint(width() - 280, height() - 240)));
     } else if (action == "installPack" || action == "importArchive" || action == "importLocal") {
         const auto document = QJsonDocument::fromJson(id.toUtf8());
         if (!document.isObject()) return fail(tr("Invalid installation request."));
@@ -951,8 +880,6 @@ QVariantMap MainWindow::invokeWebAction(const QString& action, const QString& id
             task->setIcon("default");
             if (!instanceFromInstanceTask(task, &error)) return fail(tr("Could not create %1 for Minecraft %2:\n%3").arg(loader, mcVersion, error));
         }
-    } else if (action == "legacy") {
-        showWidgetFrontend();
     } else return fail(tr("This action is not available."));
     return ok();
 }
@@ -1095,31 +1022,7 @@ void MainWindow::lockToolbars(bool state)
 {
     ui->mainToolBar->setMovable(!state);
     ui->instanceToolBar->setMovable(!state);
-    ui->newsToolBar->setMovable(!state);
     APPLICATION->settings()->set("ToolbarsLocked", state);
-}
-
-void MainWindow::konamiTriggered()
-{
-    QString gradient =
-        " stop:0 rgba(125, 0, 0, 255), stop:0.166 rgba(125, 125, 0, 255), stop:0.333 rgba(0, 125, 0, 255), stop:0.5 rgba(0, 125, 125, "
-        "255), stop:0.666 rgba(0, 0, 125, 255), stop:0.833 rgba(125, 0, 125, 255), stop:1 rgba(125, 0, 0, 255));";
-    QString stylesheet = "background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:0," + gradient;
-    if (ui->mainToolBar->styleSheet() == stylesheet) {
-        ui->mainToolBar->setStyleSheet("");
-        ui->instanceToolBar->setStyleSheet("");
-        ui->centralWidget->setStyleSheet("");
-        ui->newsToolBar->setStyleSheet("");
-        ui->statusBar->setStyleSheet("");
-        qDebug() << "Super Secret Mode DEACTIVATED!";
-    } else {
-        ui->mainToolBar->setStyleSheet(stylesheet);
-        ui->instanceToolBar->setStyleSheet("background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1," + gradient);
-        ui->centralWidget->setStyleSheet("background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:1," + gradient);
-        ui->newsToolBar->setStyleSheet(stylesheet);
-        ui->statusBar->setStyleSheet(stylesheet);
-        qDebug() << "Super Secret Mode ACTIVATED!";
-    }
 }
 
 void MainWindow::showInstanceContextMenu(const QPoint& pos)
@@ -1201,38 +1104,6 @@ void MainWindow::updateLaunchButton()
     if (m_selectedInstance)
         m_selectedInstance->populateLaunchMenu(launchMenu);
     ui->actionLaunchInstance->setMenu(launchMenu);
-}
-
-void MainWindow::updateThemeMenu()
-{
-    QMenu* themeMenu = ui->actionChangeTheme->menu();
-
-    if (themeMenu) {
-        themeMenu->clear();
-    } else {
-        themeMenu = new QMenu(this);
-    }
-
-    auto themes = APPLICATION->themeManager()->getValidApplicationThemes();
-
-    QActionGroup* themesGroup = new QActionGroup(this);
-
-    for (auto* theme : themes) {
-        QAction* themeAction = themeMenu->addAction(theme->name());
-
-        themeAction->setCheckable(true);
-        if (APPLICATION->settings()->get("ApplicationTheme").toString() == theme->id()) {
-            themeAction->setChecked(true);
-        }
-        themeAction->setActionGroup(themesGroup);
-
-        connect(themeAction, &QAction::triggered, APPLICATION, [theme]() {
-            APPLICATION->themeManager()->setApplicationTheme(theme->id());
-            APPLICATION->settings()->set("ApplicationTheme", theme->id());
-        });
-    }
-
-    ui->actionChangeTheme->setMenu(themeMenu);
 }
 
 void MainWindow::repopulateAccountsMenu()
@@ -1373,7 +1244,6 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* ev)
 {
     if (obj == view) {
         if (ev->type() == QEvent::KeyPress) {
-            secretEventFilter->input(ev);
             QKeyEvent* keyEvent = static_cast<QKeyEvent*>(ev);
             switch (keyEvent->key()) {
                     /*
@@ -1399,26 +1269,6 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* ev)
     return QMainWindow::eventFilter(obj, ev);
 }
 
-void MainWindow::updateNewsLabel()
-{
-    if (m_newsChecker->isLoadingNews()) {
-        newsLabel->setText(tr("Loading news..."));
-        newsLabel->setEnabled(false);
-        ui->actionMoreNews->setVisible(false);
-    } else {
-        QList<NewsEntryPtr> entries = m_newsChecker->getNewsEntries();
-        if (entries.length() > 0) {
-            newsLabel->setText(entries[0]->title);
-            newsLabel->setEnabled(true);
-            ui->actionMoreNews->setVisible(true);
-        } else {
-            newsLabel->setText(tr("No news available."));
-            newsLabel->setEnabled(false);
-            ui->actionMoreNews->setVisible(false);
-        }
-    }
-}
-
 QList<int> stringToIntList(const QString& string)
 {
     QStringList split = string.split(',', Qt::SkipEmptyParts);
@@ -1435,33 +1285,6 @@ QString intListToString(const QList<int>& list)
         slist.append(QString::number(list.at(i)));
     }
     return slist.join(',');
-}
-
-void MainWindow::onCatToggled(bool state)
-{
-    setCatBackground(state);
-    APPLICATION->settings()->set("TheCat", state);
-}
-
-void MainWindow::setCatBackground(bool enabled)
-{
-    view->setPaintCat(enabled);
-    view->viewport()->repaint();
-}
-
-void MainWindow::updateCatState()
-{
-    SettingsObject* settings = APPLICATION->settings();
-    const bool catEnabled = settings->get("EnableCat").toBool();
-    bool catVisible = settings->get("TheCat").toBool();
-    if (!catEnabled && catVisible) {
-        settings->set("TheCat", false);
-        catVisible = false;
-    }
-
-    ui->actionCAT->setVisible(catEnabled);
-    ui->actionCAT->setChecked(catVisible);
-    setCatBackground(catVisible);
 }
 
 bool MainWindow::runModalTask(Task* task, QString* error)
@@ -1665,7 +1488,7 @@ void MainWindow::processURLs(QList<QUrl> urls)
                 } else {
                     CustomMessageBox::selectable(
                         this, tr("Error"),
-                        tr("Unsupported Modrinth link.\n\nPrism Launcher currently only supports modpack links such as "
+                        tr("Unsupported Modrinth link.\n\nAwake Launcher currently only supports modpack links such as "
                            "modrinth://modpack/fabulously-optimized."),
                         QMessageBox::Critical)
                         ->show();
@@ -1897,21 +1720,6 @@ void MainWindow::processURLs(QList<QUrl> urls)
     }
 }
 
-void MainWindow::on_actionREDDIT_triggered()
-{
-    DesktopServices::openUrl(QUrl(BuildConfig.SUBREDDIT_URL));
-}
-
-void MainWindow::on_actionDISCORD_triggered()
-{
-    DesktopServices::openUrl(QUrl(BuildConfig.DISCORD_URL));
-}
-
-void MainWindow::on_actionMATRIX_triggered()
-{
-    DesktopServices::openUrl(QUrl(BuildConfig.MATRIX_URL));
-}
-
 void MainWindow::on_actionChangeInstIcon_triggered()
 {
     if (!m_selectedInstance)
@@ -2079,21 +1887,6 @@ void MainWindow::on_actionViewSkinsFolder_triggered()
     DesktopServices::openPath(APPLICATION->settings()->get("SkinsDir").toString(), true);
 }
 
-void MainWindow::on_actionViewIconThemeFolder_triggered()
-{
-    DesktopServices::openPath(APPLICATION->themeManager()->getIconThemesFolder().path(), true);
-}
-
-void MainWindow::on_actionViewWidgetThemeFolder_triggered()
-{
-    DesktopServices::openPath(APPLICATION->themeManager()->getApplicationThemesFolder().path(), true);
-}
-
-void MainWindow::on_actionViewCatPackFolder_triggered()
-{
-    DesktopServices::openPath(APPLICATION->themeManager()->getCatPacksFolder().path(), true);
-}
-
 void MainWindow::on_actionViewIconsFolder_triggered()
 {
     DesktopServices::openPath(APPLICATION->icons()->getDirectory(), true);
@@ -2136,9 +1929,7 @@ void MainWindow::globalSettingsClosed()
     proxymodel->sort(0);
     updateMainToolBar();
     updateLaunchButton();
-    updateThemeMenu();
     updateStatusCenter();
-    updateCatState();
     // This needs to be done to prevent UI elements disappearing in the event the config is changed
     // but Prism Launcher exits abnormally, causing the window state to never be saved:
     APPLICATION->settings()->set("MainWindowState", QString::fromUtf8(saveState().toBase64()));
@@ -2239,31 +2030,6 @@ void MainWindow::on_actionAddToPATH_triggered()
     }
 }
 #endif
-
-void MainWindow::on_actionOpenWiki_triggered()
-{
-    DesktopServices::openUrl(QUrl(BuildConfig.WIKI_URL));
-}
-
-void MainWindow::on_actionMoreNews_triggered()
-{
-    auto entries = m_newsChecker->getNewsEntries();
-    NewsDialog news_dialog(entries, this);
-    news_dialog.exec();
-}
-
-void MainWindow::newsButtonClicked()
-{
-    auto entries = m_newsChecker->getNewsEntries();
-    NewsDialog news_dialog(entries, this);
-    news_dialog.toggleArticleList();
-    news_dialog.exec();
-}
-
-void MainWindow::onCatChanged(int)
-{
-    setCatBackground(APPLICATION->settings()->get("TheCat").toBool());
-}
 
 void MainWindow::on_actionAbout_triggered()
 {

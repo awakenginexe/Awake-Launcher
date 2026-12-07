@@ -28,8 +28,10 @@ private slots:
         QVERIFY(preferenceAllowed("javaProfile", "graalvm"));
         QVERIFY(!preferenceAllowed("javaProfile", "maximum-fps"));
         QVERIFY(!preferenceAllowed("javaProfile", QVariantMap{{"path", "C:/anything.exe"}}));
-        QVERIFY(actionAllowed("launchOptions"));
+        QVERIFY(actionAllowed("export"));
         QVERIFY(!actionAllowed("executeCommand"));
+        for (const auto* retired : {"settings", "about", "edit", "legacy", "discord", "matrix", "reddit"})
+            QVERIFY2(!actionAllowed(retired), retired);
         QVERIFY(preferenceAllowed("reducedMotion", true));
         QVERIFY(!preferenceAllowed("reducedMotion", "true"));
         QVERIFY(preferenceAllowed("sortMode", "LastLaunch"));
