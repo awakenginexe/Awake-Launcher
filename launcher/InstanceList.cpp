@@ -685,6 +685,9 @@ QString InstanceList::rootDirOf(const InstanceId& id) const
 
 InstanceList::InstListError InstanceList::loadList()
 {
+#ifdef Q_OS_WIN
+    const Awake::Integration::InstanceAuthority::NativeLoadScope nativeLoadScope;
+#endif
     auto existingIds = getIdMapping(m_instances);
 
     std::vector<std::unique_ptr<MinecraftInstance>> newList;
