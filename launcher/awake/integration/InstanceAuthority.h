@@ -15,4 +15,12 @@ bool unenroll(const QString& root, const QString& physicalId, const QString& reg
 // Removes what a connect attempt left when it stopped before publishing. Returns false, changing nothing, for anything else.
 bool clearAbandoned(const QString& root, QString* error = nullptr);
 bool blocksNativeLoad(const QString& instanceRoot);
+// While one is alive on this thread, blocksNativeLoad checks the shared ownership storage once, not once per instance.
+class NativeLoadScope {
+public:
+    NativeLoadScope();
+    ~NativeLoadScope();
+    NativeLoadScope(const NativeLoadScope&) = delete;
+    NativeLoadScope& operator=(const NativeLoadScope&) = delete;
+};
 }

@@ -10,6 +10,7 @@
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QUuid>
+#include <optional>
 #include <qt_windows.h>
 #include <shlobj.h>
 namespace Awake::Integration::InstanceAuthority {
@@ -172,22 +173,41 @@ bool requireGameRecord(const QString& id, QString* error)
     object["gameRecordRequired"] = true;
     return write(stem(id, error) + ".json", object, error);
 }
+namespace {
+enum class Storage { Absent, Blocked, Private };
+struct StorageState { Storage kind; QString directory; };
+thread_local int scopeDepth = 0;
+thread_local std::optional<StorageState> scopedState;
+std::pair<DWORD, DWORD> attributes(const QString& path)
+{
+    const auto native = "\\\\?\\" + QDir::toNativeSeparators(path);
+    const auto flags = GetFileAttributesW(reinterpret_cast<LPCWSTR>(native.utf16()));
+    return {flags, flags == INVALID_FILE_ATTRIBUTES ? GetLastError() : DWORD(ERROR_SUCCESS)};
+}
+// The ownership storage is the same for every instance; only its record for one instance differs.
+StorageState inspectStorage()
+{
+    const auto parent = coordinationBasePath(); if (parent.isEmpty()) return {Storage::Blocked, {}};
+    const auto directory = parent + "/authority-v1";
+    const auto [flags, error] = attributes(directory);
+    if (flags == INVALID_FILE_ATTRIBUTES)
+        return {error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND ? Storage::Blocked : Storage::Absent, directory};
+    if (!(flags & FILE_ATTRIBUTE_DIRECTORY) || (flags & FILE_ATTRIBUTE_REPARSE_POINT) || !storageAccessIsPrivate(parent) || !storageAccessIsPrivate(directory))
+        return {Storage::Blocked, directory};
+    return {Storage::Private, directory};
+}
+}
+NativeLoadScope::NativeLoadScope() { ++scopeDepth; }
+NativeLoadScope::~NativeLoadScope() { if (!--scopeDepth) scopedState.reset(); }
 bool blocksNativeLoad(const QString& root)
 {
-    const auto parent = coordinationBasePath(); if (parent.isEmpty()) return true;
-    const auto directory = parent + "/authority-v1";
-    const auto attributes = [](const QString& path) {
-        const auto native = "\\\\?\\" + QDir::toNativeSeparators(path);
-        const auto flags = GetFileAttributesW(reinterpret_cast<LPCWSTR>(native.utf16()));
-        return std::pair{flags, flags == INVALID_FILE_ATTRIBUTES ? GetLastError() : DWORD(ERROR_SUCCESS)};
-    };
-    const auto [flags, error] = attributes(directory);
-    if (flags == INVALID_FILE_ATTRIBUTES) return error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND;
-    if (!(flags & FILE_ATTRIBUTE_DIRECTORY) || (flags & FILE_ATTRIBUTE_REPARSE_POINT) || !storageAccessIsPrivate(parent) || !storageAccessIsPrivate(directory)) return true;
+    if (scopeDepth && !scopedState) scopedState = inspectStorage();
+    const auto storage = scopeDepth ? *scopedState : inspectStorage();
+    if (storage.kind != Storage::Private) return storage.kind == Storage::Blocked;
     const auto id = physicalIdentityV2(root); if (id.isEmpty()) return true;
     const auto key = QString::fromLatin1(QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha256).toHex());
     for (const auto* suffix : {".json", ".lock"}) {
-        const auto [recordFlags, recordError] = attributes(directory + '/' + key + suffix);
+        const auto [recordFlags, recordError] = attributes(storage.directory + '/' + key + suffix);
         if (recordFlags != INVALID_FILE_ATTRIBUTES || (recordError != ERROR_FILE_NOT_FOUND && recordError != ERROR_PATH_NOT_FOUND)) return true;
     }
     return false;

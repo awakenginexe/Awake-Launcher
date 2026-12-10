@@ -685,6 +685,33 @@ version="fixture-version"
         instances->loadList();
         QVERIFY(!instances->getInstanceById(id));
     }
+    void sharedStorageIsCheckedOncePerListWithoutChangingPerInstanceVerdicts()
+    {
+        namespace Authority = Awake::Integration::InstanceAuthority;
+        auto* instances = APPLICATION->instances();
+        QTemporaryDir plain(instances->primaryDir() + "/scoped-plain-XXXXXX"), owned(instances->primaryDir() + "/scoped-owned-XXXXXX");
+        QVERIFY(plain.isValid() && owned.isValid());
+        for (const auto& root : {plain.path(), owned.path()}) {
+            QFile config(root + "/instance.cfg"); QVERIFY(config.open(QIODevice::WriteOnly)); config.write("InstanceType=OneSix\nname=Scoped fixture\n"); config.close();
+        }
+        const auto ownedRoot = owned.path(), physical = Awake::Integration::physicalIdentityV2(ownedRoot), registration = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QVERIFY(Authority::enroll(ownedRoot, physical, ownedRoot + "/registry", "scope-fixture", registration));
+        QVERIFY(Awake::Integration::DurableIO::remove(ownedRoot + "/.awake-integration/ownership.json"));
+        QVERIFY(QDir().rmdir(ownedRoot + "/.awake-integration"));
+        const auto verdicts = [&] { QVERIFY(!Authority::blocksNativeLoad(plain.path())); QVERIFY(Authority::blocksNativeLoad(ownedRoot)); };
+        verdicts();
+        {
+            const Authority::NativeLoadScope outer;
+            verdicts();
+            { const Authority::NativeLoadScope inner; verdicts(); }
+            verdicts();
+        }
+        verdicts();
+        instances->loadList();
+        QVERIFY(instances->getInstanceById(QFileInfo(plain.path()).fileName()));
+        QVERIFY(!instances->getInstanceById(QFileInfo(ownedRoot).fileName()));
+        QVERIFY(Authority::unenroll(ownedRoot, physical, registration));
+    }
     void deletingInstanceReturnsToTheEventLoopAndPublishesStatus()
     {
         auto* instances = APPLICATION->instances();
