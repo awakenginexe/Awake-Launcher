@@ -17,7 +17,6 @@ QString resourcePath(const QUrl& url)
     auto path = url.path(QUrl::FullyEncoded);
     // No decoding/normalization: percent-escaped separators and repeated encoding are outside the resource namespace.
     if (path.isEmpty() || path == "/") path = "/index.html";
-    if (path == "/assets/minecraft-background.png") return ":/backgrounds/awake-minecraft";
     if (path == "/index.html" || path == "/qwebchannel.js") return ":/awake-web" + path;
     static const QRegularExpression asset("^/assets/[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+$");
     if (asset.match(path).hasMatch()) return ":/awake-web" + path;
@@ -44,7 +43,6 @@ bool actionAllowed(const QString& action)
         "rename", "changeGroup", "copy", "export", "delete", "kill", "installPack", "importArchive", "importLocal",
         "logs",
         "addMicrosoft", "addOffline", "removeAccount", "setDefaultAccount", "refreshAccount", "createQuick",
-        "windowMinimize", "windowMaximize", "windowClose",
         "openRootFolder", "openInstancesFolder", "openModsFolder", "openLogsFolder", "openJavaFolder", "openSkinsFolder",
         "checkForUpdates", "clearMetadata", "reportBug"
     };

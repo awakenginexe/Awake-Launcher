@@ -450,7 +450,7 @@ version="fixture-version"
         QVERIFY(welcome.value("methods").toArray().contains("snapshot"));
         QVERIFY(!welcome.value("methods").toArray().contains("deleteLater"));
         // Every signal the page may subscribe to is forwarded by hand, so a new one must be added there too.
-        QCOMPARE(welcome.value("signals").toArray(), (QJsonArray{"stateChanged", "modalChanged", "artworkChanged", "operationFailed", "ready",
+        QCOMPARE(welcome.value("signals").toArray(), (QJsonArray{"stateChanged", "modalChanged", "operationFailed", "ready",
             "catalogFinished", "modProgress", "editorChanged", "editorRequested", "accountsRequested"}));
 
         auto reply = call(session, 1, "selectInstance", {"one"});
@@ -1780,52 +1780,6 @@ version="fixture-version"
         QCOMPARE(actions, 2);
         instance->setRunning(false);
         APPLICATION->settings()->set("AwakeGpuChoiceSeen", previousSeen);
-    }
-    void rapidArtworkAndDestroyedBridge()
-    {
-        Assets assets;
-        auto bridge = std::make_unique<Bridge>(&assets, [](const QString& id) {
-            APPLICATION->settings()->set("SelectedInstance", id);
-            return true;
-        }, [](const QString&, const QString&) { return QVariantMap{{"ok", true}}; });
-        QSignalSpy artwork(bridge.get(), &Bridge::artworkChanged);
-        QVERIFY(bridge->selectInstance("one").value("ok").toBool());
-        bridge->setArtworkFocused(true);
-        QCoreApplication::processEvents();
-        QVERIFY(bridge->selectInstance("two").value("ok").toBool());
-        artwork.clear();
-        QTRY_VERIFY_WITH_TIMEOUT(!artwork.isEmpty(), 5000);
-        for (const auto& event : artwork) QCOMPARE(event.at(0).toString(), QString("two"));
-        QCOMPARE(artwork.last().at(1).toString(), QString("awake://ui/assets/minecraft-background.png"));
-        QVERIFY(artwork.last().at(2).toString().isEmpty());
-        auto* timer = bridge->findChild<QTimer*>("awakeArtworkTimer");
-        const auto events = artwork.size();
-        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
-        QTest::qWait(500);
-        QCOMPARE(artwork.size(), events);
-        QVERIFY(bridge->selectInstance("one").value("ok").toBool());
-        QCoreApplication::processEvents();
-        bridge.reset();
-        QCoreApplication::processEvents();
-    }
-    void artworkRefreshTimerPausesAndResumesWithFocus()
-    {
-        Assets assets;
-        Bridge bridge(&assets, [](const QString&) { return true; }, [](const QString&, const QString&) { return QVariantMap{{"ok", true}}; });
-        auto* timer = bridge.findChild<QTimer*>("awakeArtworkTimer");
-        QVERIFY(timer);
-        QCOMPARE(timer->interval(), 60'000);
-        QVERIFY(!timer->isActive());
-        bridge.setArtworkFocused(true);
-        QVERIFY(timer->isActive());
-        bridge.setActive(false);
-        QVERIFY(!timer->isActive());
-        bridge.setActive(true);
-        QVERIFY(timer->isActive());
-        bridge.setArtworkFocused(false);
-        QVERIFY(!timer->isActive());
-        bridge.setArtworkFocused(true);
-        QVERIFY(timer->isActive());
     }
     void packRemindersArePerInstanceAndUpdateSelectionMustBeTrusted()
     {

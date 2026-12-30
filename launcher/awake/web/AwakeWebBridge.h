@@ -5,7 +5,6 @@
 #include <QHash>
 #include <QSet>
 #include <QPointer>
-#include <atomic>
 #include <functional>
 #include <memory>
 #include "tasks/Task.h"
@@ -32,7 +31,6 @@ public:
     ~Bridge() override;
     void scheduleState();
     void setActive(bool active);
-    void setArtworkFocused(bool focused);
     void setModalActive(bool active);
     bool isModalActive() const { return m_modalActive; }
 
@@ -76,7 +74,6 @@ public:
 signals:
     void stateChanged(QVariantMap state);
     void modalChanged(bool active);
-    void artworkChanged(QString id, QString url, QString error);
     void operationFailed(QString operation, QString detail);
     void ready();
     void catalogFinished(QString requestId, QVariantMap response);
@@ -89,9 +86,6 @@ private:
     void discoverGpuHardware();
     QVariantMap cachedGpuSettings() const;
     void observeInstances();
-    void requestArtwork(const QString& id);
-    void loadArtwork(const QString& id);
-    void invalidateArtwork();
     QString iconUrl(MinecraftInstance* instance);
     QPointer<Assets> m_assets;
     PackCatalog* m_packCatalog = nullptr;
@@ -109,15 +103,9 @@ private:
     Action m_action;
     QSet<MinecraftInstance*> m_observed;
     QHash<QString, QPair<QString, QString>> m_icons;
-    QString m_artworkId, m_artworkUrl;
-    QString m_artworkPath;
-    QTimer* m_artworkTimer = nullptr;
     QTimer* m_playtimeTimer = nullptr;
-    std::shared_ptr<std::atomic_bool> m_canceled;
-    quint64 m_artworkGeneration = 0;
     bool m_stateScheduled = false;
     bool m_active = true;
-    bool m_artworkFocused = false;
     bool m_modalActive = false;
     bool m_actionPending = false;
     bool m_localScanning = false;

@@ -51,9 +51,6 @@ Transport::Transport(Bridge* bridge, Post post, QObject* parent) : QObject(paren
 {
     connect(bridge, &Bridge::stateChanged, this, [this](const QVariantMap& state) { event("stateChanged", {state}, "stateChanged"); });
     connect(bridge, &Bridge::modalChanged, this, [this](bool active) { event("modalChanged", {active}, "modalChanged"); });
-    connect(bridge, &Bridge::artworkChanged, this, [this](const QString& id, const QString& url, const QString& error) {
-        event("artworkChanged", {id, url, error}, "artworkChanged");
-    });
     connect(bridge, &Bridge::operationFailed, this, [this](const QString& operation, const QString& detail) { event("operationFailed", {operation, detail}); });
     connect(bridge, &Bridge::ready, this, [this] { event("ready", {}); });
     connect(bridge, &Bridge::catalogFinished, this, [this](const QString& requestId, const QVariantMap& response) { event("catalogFinished", {requestId, response}); });

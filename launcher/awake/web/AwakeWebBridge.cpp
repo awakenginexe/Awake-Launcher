@@ -21,7 +21,6 @@
 #include "InstanceImportTask.h"
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui/dialogs/ProgressDialog.h"
-#include "awake/InstanceArtwork.h"
 #include "icons/IconList.h"
 #include "minecraft/Component.h"
 #include "minecraft/MinecraftInstance.h"
@@ -48,7 +47,6 @@
 namespace Awake::Web {
 namespace {
 QVariantMap success() { return {{"ok", true}}; }
-struct ArtworkResult { QByteArray bytes; QString path; QString error; bool fallback = false; };
 QString componentVersion(const ComponentPtr& component)
 {
     if (!component) return {};
@@ -75,17 +73,11 @@ Bridge::Bridge(Assets* assets, Select select, Action action, QObject* parent, Gp
         if (covers) covers->fetch(path, reply);
         else reply({}, {});
     });
-    m_artworkTimer = new QTimer(this);
-    m_artworkTimer->setObjectName("awakeArtworkTimer");
-    m_artworkTimer->setInterval(60'000);
     m_playtimeTimer = new QTimer(this);
     m_playtimeTimer->setObjectName("awakePlaytimeTimer");
     m_playtimeTimer->setSingleShot(true);
     m_playtimeTimer->setInterval(10'000);
     connect(m_playtimeTimer, &QTimer::timeout, this, &Bridge::scheduleState);
-    connect(m_artworkTimer, &QTimer::timeout, this, [this] {
-        if (m_active && m_artworkFocused && !m_artworkId.isEmpty()) loadArtwork(m_artworkId);
-    });
     connect(m_packCatalog, &PackCatalog::finished, this, &Bridge::catalogFinished);
     m_instanceEditor = new InstanceEditor(assets, this);
     connect(m_instanceEditor, &InstanceEditor::changed, this, &Bridge::editorChanged);
@@ -106,8 +98,6 @@ Bridge::Bridge(Assets* assets, Select select, Action action, QObject* parent, Gp
     connect(APPLICATION->accounts(), &AccountList::defaultAccountChanged, this, [this] { scheduleState(); });
     connect(APPLICATION->accounts(), &AccountList::listChanged, this, [this] { scheduleState(); });
     connect(APPLICATION->settings(), &SettingsObject::SettingChanged, this, [this](const Setting& setting, QVariant value) {
-        if (setting.id() == "SelectedInstance" && value.toString() != m_artworkId)
-            invalidateArtwork();
         if (QStringList{"SelectedInstance", "AwakeReduceMotion", "AwakeCompactLibrary", "AwakePinnedInstances", "InstSortMode", "Language"}.contains(setting.id()))
             scheduleState();
     });
@@ -127,7 +117,7 @@ Bridge::Bridge(Assets* assets, Select select, Action action, QObject* parent, Gp
     connect(APPLICATION, &Application::awakeUpdateStateChanged, this, [this] { scheduleState(); });
 }
 
-Bridge::~Bridge() { if (m_canceled) m_canceled->store(true); }
+Bridge::~Bridge() = default;
 QVariantMap Bridge::skinState(const QString& accountId) { return m_skins->state(accountId); }
 QVariantMap Bridge::skinCommand(const QString& requestId, const QString& accountId, const QString& command, const QVariantMap& payload)
 {
@@ -368,9 +358,7 @@ void Bridge::scheduleState()
     QTimer::singleShot(0, this, [this] {
         m_stateScheduled = false;
         if (!m_active) return;
-        const auto state = snapshot();
-        emit stateChanged(state);
-        requestArtwork(state.value("selectedId").toString());
+        emit stateChanged(snapshot());
     });
 }
 
@@ -385,7 +373,6 @@ QVariantMap Bridge::selectInstance(const QString& id)
     if (!m_active || m_actionPending) return fail("selectInstance", tr("Finish the current native action first."));
     if (!APPLICATION->instances()->getInstanceById(id)) return fail("selectInstance", tr("This instance no longer exists."));
     if (!m_select(id)) return fail("selectInstance", tr("The instance could not be selected."));
-    invalidateArtwork();
     scheduleState();
     return success();
 }
@@ -916,47 +903,14 @@ QVariantMap Bridge::instanceCommand(const QString& id, const QString& command, c
 void Bridge::frontendReady()
 {
     emit ready();
-    if (!m_artworkUrl.isEmpty() && !m_artworkId.isEmpty() &&
-        m_artworkId == APPLICATION->settings()->get("SelectedInstance").toString())
-        emit artworkChanged(m_artworkId, m_artworkUrl, {});
     scheduleState();
 }
 
 void Bridge::setActive(bool active)
 {
     m_active = active;
-    if (!active) {
-        m_artworkTimer->stop();
-        m_playtimeTimer->stop();
-        if (m_canceled) m_canceled->store(true);
-        ++m_artworkGeneration;
-    } else {
-        scheduleState();
-        if (m_artworkFocused) {
-            const auto id = APPLICATION->settings()->get("SelectedInstance").toString();
-            if (id == m_artworkId && m_artworkUrl.isEmpty()) loadArtwork(id);
-            else requestArtwork(id);
-            m_artworkTimer->start();
-        }
-    }
-}
-
-void Bridge::setArtworkFocused(bool focused)
-{
-    if (m_artworkFocused == focused) return;
-    m_artworkFocused = focused;
-    if (!focused) {
-        m_artworkTimer->stop();
-        if (m_canceled) m_canceled->store(true);
-        ++m_artworkGeneration;
-        return;
-    }
-    if (m_active) {
-        const auto id = APPLICATION->settings()->get("SelectedInstance").toString();
-        if (id == m_artworkId && m_artworkUrl.isEmpty()) loadArtwork(id);
-        else requestArtwork(id);
-        m_artworkTimer->start();
-    }
+    if (active) scheduleState();
+    else m_playtimeTimer->stop();
 }
 
 void Bridge::setModalActive(bool active)
@@ -965,68 +919,5 @@ void Bridge::setModalActive(bool active)
     m_modalActive = active;
     emit modalChanged(active);
     scheduleState();
-}
-
-void Bridge::requestArtwork(const QString& id)
-{
-    if (!m_assets || !m_active || !m_artworkFocused) return;
-    if (!id.isEmpty() && id == m_artworkId) return;
-    m_artworkId = id;
-    m_artworkPath.clear();
-    m_assets->removeImage(m_artworkUrl);
-    m_artworkUrl.clear();
-    if (id.isEmpty()) return;
-    loadArtwork(id);
-}
-
-void Bridge::loadArtwork(const QString& id)
-{
-    if (!m_assets || !m_active || !m_artworkFocused || id.isEmpty() || id != m_artworkId) return;
-    if (m_canceled) m_canceled->store(true);
-    const auto previousPath = m_artworkPath;
-    const auto generation = ++m_artworkGeneration;
-    auto* instance = APPLICATION->instances()->getInstanceById(id);
-    if (!instance) return;
-    const auto gameRoot = instance->gameRoot();
-    auto canceled = std::make_shared<std::atomic_bool>(false);
-    m_canceled = canceled;
-    auto* watcher = new QFutureWatcher<ArtworkResult>(this);
-    connect(watcher, &QFutureWatcher<ArtworkResult>::finished, this, [this, watcher, generation, id] {
-        const auto result = watcher->result();
-        watcher->deleteLater();
-        if (!m_active || !m_assets || generation != m_artworkGeneration || id != m_artworkId || !APPLICATION->instances()->getInstanceById(id)) return;
-        if (result.bytes.isEmpty() && !result.fallback) return;
-        const auto previousUrl = m_artworkUrl;
-        m_artworkPath = result.path;
-        m_artworkUrl = result.fallback ? QStringLiteral("awake://ui/assets/minecraft-background.png") : m_assets->putImage(result.bytes);
-        if (m_artworkUrl == previousUrl) return;
-        if (previousUrl.startsWith("awake://ui/images/")) m_assets->removeImage(previousUrl);
-        emit artworkChanged(id, m_artworkUrl, result.error);
-    });
-    watcher->setFuture(QtConcurrent::run([gameRoot, canceled, previousPath] {
-        ArtworkResult result;
-        const auto artwork = Awake::loadArtwork(gameRoot, previousPath, canceled);
-        if (canceled->load()) return result;
-        if (artwork.image.isNull()) {
-            result.error = QObject::tr("The bundled artwork fallback could not be loaded.");
-            return result;
-        }
-        result.fallback = artwork.path.startsWith(":/");
-        if (result.fallback) return result;
-        result.path = artwork.path;
-        QBuffer buffer(&result.bytes);
-        buffer.open(QIODevice::WriteOnly);
-        // WebP is many times smaller and quicker here than PNG, which stays the fallback where Qt lacks the plugin.
-        if (!artwork.image.save(&buffer, "WEBP", 85) && !artwork.image.save(&buffer, "PNG")) result.error = QObject::tr("The screenshot could not be prepared for display.");
-        return result;
-    }));
-}
-
-void Bridge::invalidateArtwork()
-{
-    if (m_canceled) m_canceled->store(true);
-    ++m_artworkGeneration;
-    m_artworkId.clear();
-    m_artworkPath.clear();
 }
 }  // namespace Awake::Web

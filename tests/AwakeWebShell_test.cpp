@@ -89,6 +89,7 @@ class AwakeWebShellTest : public QObject {
         bridge = window->findChild<Awake::Web::Bridge*>();
         QVERIFY(view && bridge);
     }
+    void open(const QString& page) { evaluate(QString("document.querySelector('.rail [data-page=%1]').click()").arg(page)); }
     // Counts page timers that ran while the browser was suspended; a frozen page runs none.
     int ticksWhileSuspended(const std::function<void()>& suspend, const std::function<void()>& resume)
     {
@@ -144,7 +145,7 @@ class AwakeWebShellTest : public QObject {
         QVERIFY(!thumbnailsHavePixels("#thumbnail-empty", 1));
         QVERIFY(!thumbnailsHavePixels("#thumbnail-filled", 9));
     }
-    void welcomeHeadOpensTheSkinsPanelWithSoftwarePreview()
+    void skinsPageRendersWithSoftwarePreview()
     {
         if (QGuiApplication::platformName() == "offscreen")
             QSKIP("Animated canvas preview requires a displayed WebEngine compositor");
@@ -169,7 +170,7 @@ class AwakeWebShellTest : public QObject {
         accounts->setDefaultAccount(account);
         const auto size = window->size();
         auto cleanup = qScopeGuard([&] {
-            evaluate("document.querySelector('.skins-dialog .modal-close-btn')?.click()");
+            open("library");
             for (int i = 0; i < accounts->count(); ++i)
                 if (accounts->at(i) == account) { accounts->removeAccount(accounts->index(i, 0)); break; }
             accounts->setDefaultAccount(previous);
@@ -179,27 +180,26 @@ class AwakeWebShellTest : public QObject {
         window->raise();
         window->activateWindow();
         bridge->scheduleState();
-        QTRY_VERIFY(evaluate("Boolean(document.querySelector('.welcome-head')?.complete && document.querySelector('.welcome-head')?.naturalWidth === 8)").toBool());
-        evaluate("document.querySelector('.welcome-name').click()");
-        QTRY_COMPARE(evaluate("document.querySelectorAll('.skin-default').length").toInt(), 9);
-        QCOMPARE(window->minimumSize(), QSize(1320, 780));
+        QTRY_VERIFY(evaluate("Boolean(document.querySelector('.account-head')?.complete && document.querySelector('.account-head')?.naturalWidth === 8)").toBool());
+        open("skins");
+        QTRY_COMPARE(evaluate("document.querySelectorAll('.skin-default-grid .skin-default').length").toInt(), 9);
+        QCOMPARE(window->minimumSize(), QSize(960, 600));
         QTRY_VERIFY(evaluate("Boolean(document.querySelector('.skin-canvas')?.dataset.yaw)").toBool());
-        QTRY_VERIFY(evaluate("getComputedStyle(document.querySelector('.welcome-name')).borderRadius === '4px'").toBool());
-        QCOMPARE(evaluate("[...document.querySelectorAll('.skins-dialog .modal-footer button')].map(button => button.textContent.trim()).join('|')").toString(), QString("Reset to default|Reset to Minecraft default|Save locally|Apply to account"));
+        QCOMPARE(evaluate("[...document.querySelectorAll('.skin-actions button')].map(button => button.textContent.trim()).join('|')").toString(), QString("Save locally|Discard changes|Reset to Minecraft default|Apply to account"));
         QSignalSpy skinRequests(bridge, &Awake::Web::Bridge::catalogFinished);
         const auto currentPixels = evaluate("document.querySelector('.skin-canvas').toDataURL()").toString();
-        evaluate("document.querySelector('.skin-default').click(); document.querySelector('.skin-cape-choice').click()");
-        QTRY_VERIFY(!evaluate("document.querySelector('.skins-dialog .btn-primary').disabled").toBool());
+        evaluate("document.querySelector('.skin-default-grid .skin-default').click(); document.querySelector('.skin-cape-choice').click()");
+        QTRY_VERIFY(!evaluate("document.querySelector('.skin-apply').disabled").toBool());
         evaluate("document.querySelector('.skin-reset-current').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.skins-dialog .btn-primary').disabled").toBool());
+        QTRY_VERIFY(evaluate("document.querySelector('.skin-apply').disabled").toBool());
         QTRY_COMPARE(evaluate("document.querySelector('.skin-canvas').toDataURL()").toString(), currentPixels);
         QVERIFY(evaluate("document.querySelectorAll('.skin-cape-choice')[1].getAttribute('aria-pressed') === 'true'").toBool());
         evaluate("document.querySelector('.skin-reset-minecraft').click()");
-        QTRY_VERIFY(!evaluate("document.querySelector('.skins-dialog .btn-primary').disabled").toBool());
-        QVERIFY(evaluate("document.querySelector('.skin-feedback').textContent.includes('Apply skin')").toBool());
+        QTRY_VERIFY(!evaluate("document.querySelector('.skin-apply').disabled").toBool());
+        QVERIFY(evaluate("document.querySelector('.skin-feedback').textContent.includes('Apply to account')").toBool());
         QVERIFY(evaluate("document.querySelector('.skin-cape-image').style.backgroundImage.includes('awake://ui/images/')").toBool());
         evaluate("document.querySelector('.skin-reset-current').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.skins-dialog .btn-primary').disabled").toBool());
+        QTRY_VERIFY(evaluate("document.querySelector('.skin-apply').disabled").toBool());
         QCOMPARE(skinRequests.count(), 0);
         if (qEnvironmentVariableIsSet("AWAKE_SKIN_MEASURE")) {
             QFile styles(qEnvironmentVariable("AWAKE_SKIN_STYLE"));
@@ -226,20 +226,19 @@ class AwakeWebShellTest : public QObject {
                 qInfo().noquote() << "Skin scroll frames" << mode << evaluate("JSON.stringify((() => {const values=window.__skinFrames.deltas.sort((a,b)=>a-b);return {frames:values.length,p95:values[Math.floor(values.length*.95)],max:values.at(-1)}})())").toString();
             }
         }
-        QVERIFY(evaluate("document.querySelector('.skins-dialog .btn-primary').disabled").toBool());
-        evaluate("document.querySelector('.skin-default').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.skins-dialog .btn-primary').disabled").toBool());
-        QVERIFY(evaluate("document.querySelector('.navigation').inert && document.querySelector('.stage').inert").toBool());
+        QVERIFY(evaluate("document.querySelector('.skin-apply').disabled").toBool());
+        evaluate("document.querySelector('.skin-default-grid .skin-default').click()");
+        QTRY_VERIFY(evaluate("document.querySelector('.skin-apply').disabled").toBool());
         const auto before = evaluate("document.querySelector('.skin-canvas').dataset.yaw").toString();
         const auto pixelsBefore = evaluate("document.querySelector('.skin-canvas').toDataURL()").toString();
         evaluate("document.querySelector('.skin-stage').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true}))");
         QTRY_VERIFY(evaluate("document.querySelector('.skin-canvas').dataset.yaw").toString() != before);
         QTRY_VERIFY(evaluate("document.querySelector('.skin-canvas').toDataURL()").toString() != pixelsBefore);
         evaluate("document.querySelector('#skin-account').click()");
-        QTRY_VERIFY(evaluate("[...document.querySelectorAll('.themed-select-menu [role=option] img')].every(image => image.complete && image.naturalWidth === 8)").toBool());
-        QVERIFY(evaluate("document.querySelectorAll('.themed-select-menu [role=option] img').length === document.querySelectorAll('.themed-select-menu [role=option]').length").toBool());
+        QTRY_VERIFY(evaluate("[...document.querySelectorAll('.select-menu [role=option] img')].every(image => image.complete && image.naturalWidth === 8)").toBool());
+        QVERIFY(evaluate("document.querySelectorAll('.select-menu [role=option] img').length === document.querySelectorAll('.select-menu [role=option]').length").toBool());
         evaluate("document.querySelector('#skin-account').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true}))");
-        QTRY_VERIFY(!evaluate("Boolean(document.querySelector('.themed-select-menu'))").toBool());
+        QTRY_VERIFY(!evaluate("Boolean(document.querySelector('.select-menu'))").toBool());
         const auto canvasBeforeScroll = evaluate("document.querySelector('.skin-canvas').getBoundingClientRect().top").toDouble();
         evaluate("document.querySelector('.skin-tools').scrollTop = document.querySelector('.skin-tools').scrollHeight");
         QCOMPARE(evaluate("document.querySelector('.skin-canvas').getBoundingClientRect().top").toDouble(), canvasBeforeScroll);
@@ -258,32 +257,26 @@ class AwakeWebShellTest : public QObject {
         const auto capePixels = evaluate("document.querySelector('.skin-canvas').toDataURL()").toString();
         evaluate("document.querySelector('[data-skin-part=cape]').click()");
         QTRY_VERIFY(evaluate("document.querySelector('.skin-canvas').toDataURL()").toString() != capePixels);
-        QVERIFY(evaluate("document.querySelector('.skins-dialog .btn-primary').disabled").toBool());
+        QVERIFY(evaluate("document.querySelector('.skin-apply').disabled").toBool());
         evaluate("document.querySelector('[data-skin-part=cape]').click()");
         QTRY_COMPARE(evaluate("document.querySelector('.skin-canvas').toDataURL()").toString(), capePixels);
         evaluate("document.querySelector('.skin-cape-choice').click()");
-        QTRY_VERIFY(!evaluate("document.querySelector('.skins-dialog .btn-primary').disabled").toBool());
+        QTRY_VERIFY(!evaluate("document.querySelector('.skin-apply').disabled").toBool());
         evaluate("document.querySelectorAll('.skin-cape-choice')[1].click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.skins-dialog .btn-primary').disabled").toBool());
-        QTRY_COMPARE(evaluate("getComputedStyle(document.querySelector('.skins-dialog .btn-primary')).boxShadow").toString(), QString("none"));
+        QTRY_VERIFY(evaluate("document.querySelector('.skin-apply').disabled").toBool());
+        QTRY_COMPARE(evaluate("getComputedStyle(document.querySelector('.skin-apply')).boxShadow").toString(), QString("none"));
         evaluate("document.querySelector('.skin-tools').scrollTop = 0");
         evaluate("[...document.querySelectorAll('.skin-model-options button')].find(button => button.textContent.trim() === 'Slim').click()");
-        evaluate("document.querySelector('.skin-default').click()");
+        evaluate("document.querySelector('.skin-default-grid .skin-default').click()");
         QTRY_COMPARE(evaluate("document.querySelector('.skin-canvas').dataset.variant").toString(), QString("SLIM"));
-        QTRY_VERIFY(!evaluate("document.querySelector('.skins-dialog .btn-primary').disabled").toBool());
-        QTRY_VERIFY(thumbnailsHavePixels(".skin-default .skin-thumbnail-canvas", 9));
+        QTRY_VERIFY(!evaluate("document.querySelector('.skin-apply').disabled").toBool());
+        QTRY_VERIFY(thumbnailsHavePixels(".skin-default-grid .skin-thumbnail-canvas", 9));
         evaluate("document.querySelector('.skin-local-save button').click()");
-        QTRY_VERIFY(evaluate("Boolean(document.querySelector('.skin-library-grid .skin-thumbnail-canvas'))").toBool());
-        QTRY_VERIFY(thumbnailsHavePixels(".skin-library-grid .skin-thumbnail-canvas", 1));
+        QTRY_VERIFY(evaluate("document.querySelectorAll('.skin-library-grid .skin-default').length === 2").toBool());
+        QTRY_VERIFY(thumbnailsHavePixels(".skin-library-grid .skin-default:not(.skin-current) .skin-thumbnail-canvas", 1));
         evaluate("document.querySelector('.skin-stage').dispatchEvent(new KeyboardEvent('keydown', {key:'Home', bubbles:true})); document.querySelector('[data-skin-part=body-overlay]').click()");
-        QTRY_COMPARE(evaluate("getComputedStyle(document.querySelector('.skins-overlay')).opacity").toString(), QString("1"));
-        QTest::qWait(300);
-        view->repaint();
-        const auto output = QDir(QCoreApplication::applicationDirPath()).filePath(".validation");
-        QVERIFY(QDir().mkpath(output));
-        QVERIFY(view->grab().save(output + "/skins-native-preview.png"));
-        evaluate("document.querySelector('.skins-dialog .modal-close-btn').click()");
-        QTRY_VERIFY(!evaluate("Boolean(document.querySelector('.skins-dialog'))").toBool());
+        open("library");
+        QTRY_VERIFY(evaluate("document.querySelector('.launcher').dataset.page === 'library'").toBool());
     }
     void startupKeepsSuspendedRendererFrozen()
     {
@@ -300,75 +293,38 @@ class AwakeWebShellTest : public QObject {
         auto restore = qScopeGuard([&] { this->shell = previous; });
         shell->setSuspended(false);
         QTRY_COMPARE(evaluate("document.visibilityState").toString(), QString("visible"));
+        QTRY_COMPARE(evaluate("document.querySelectorAll('.instance-select').length").toInt(), 2);
         const auto ticks = ticksWhileSuspended([&] { shell->setSuspended(true); }, [&] { shell->setSuspended(false); });
         QVERIFY2(ticks > 0 && ticks < 60, qPrintable(QString::number(ticks)));
         host.close();
         window->activateWindow();
-        bridge->setArtworkFocused(true);
     }
     void browserSelectionAndPersistentPreference()
     {
-        evaluate("document.querySelectorAll('.instance-select')[0].click()");
-        QTRY_VERIFY(!APPLICATION->settings()->get("SelectedInstance").toString().isEmpty());
-        QTRY_VERIFY(evaluate("document.querySelector('#play') !== null").toBool());
-        QTRY_VERIFY(evaluate("(() => { const image = document.querySelector('.artwork-image'); return image && image.complete && image.naturalWidth === 600 && image.src.startsWith('awake://ui/images/'); })()").toBool());
-        evaluate("document.querySelector('.pin-button').click()");
+        evaluate("document.querySelector('.instance-item[data-id=one] .instance-select').click()");
+        QTRY_COMPARE(APPLICATION->settings()->get("SelectedInstance").toString(), QString("one"));
+        QTRY_VERIFY(evaluate("document.querySelector('.instance-page[data-id=one] #play') !== null").toBool());
+        const QString cover = "(() => { const image = document.querySelector('%1'); return Boolean(image?.complete && image.naturalWidth > 0 && image.currentSrc.startsWith('awake://ui/covers/')); })()";
+        QTRY_VERIFY(evaluate(cover.arg(".hero-image")).toBool());
+        evaluate("window.__cover = document.querySelector('.hero-image')");
+        bridge->scheduleState();
+        QTest::qWait(500);
+        QVERIFY(evaluate("window.__cover === document.querySelector('.hero-image') && window.__cover.complete").toBool());
+        evaluate("document.querySelector('.back-button').click()");
+        QTRY_VERIFY(evaluate(cover.arg(".instance-item[data-id=one] .cover-image")).toBool());
+        // Without a screenshot the native side draws a landscape.
+        QTRY_VERIFY(evaluate(cover.arg(".instance-item[data-id=two] .cover-image")).toBool());
+        evaluate("document.querySelector('.instance-item[data-id=one] .pin-toggle').click()");
         QTRY_COMPARE(APPLICATION->settings()->get("AwakePinnedInstances").toStringList().size(), 1);
-        evaluate("document.querySelector('.view-options').open = true; const c = document.querySelectorAll('.options-panel input[type=checkbox]')[2]; c.click()");
+        open("settings");
+        QTRY_VERIFY(evaluate("document.querySelector('.settings-tab-btn[data-tab=appearance]') !== null").toBool());
+        evaluate("document.querySelector('.settings-tab-btn[data-tab=appearance]').click()");
+        QTRY_VERIFY(evaluate("document.querySelector('#reduce-motion') !== null").toBool());
+        evaluate("document.querySelector('#reduce-motion').click()");
         QTRY_VERIFY(APPLICATION->settings()->get("AwakeReduceMotion").toBool());
         QTRY_VERIFY(evaluate("document.querySelector('.launcher').classList.contains('reduced-motion')").toBool());
         QCOMPARE(APPLICATION->instances()->count(), 2);
-    }
-    void bundledBackgroundLoadsWithoutReplacingImageOnRefresh()
-    {
-        bridge->setArtworkFocused(true);
-        evaluate("document.querySelectorAll('.instance-select')[1].click()");
-        QTRY_VERIFY_WITH_TIMEOUT(evaluate("(() => { const image = document.querySelector('.artwork-image'); return image && image.complete && image.naturalWidth === 1920 && image.src === 'awake://ui/assets/minecraft-background.png'; })()").toBool(), 5000);
-        evaluate("window.__backgroundBeforeRefresh = document.querySelector('.artwork-image')");
-        auto* timer = bridge->findChild<QTimer*>("awakeArtworkTimer");
-        QVERIFY(timer);
-        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
-        QTest::qWait(500);
-        QVERIFY(evaluate("window.__backgroundBeforeRefresh === document.querySelector('.artwork-image')").toBool());
-        evaluate("document.querySelectorAll('.instance-select')[0].click()");
-    }
-    void startupReplaysCachedFallbackWithoutSelectingInstance_data()
-    {
-        QTest::addColumn<bool>("suspended");
-        QTest::newRow("visible") << false;
-        QTest::newRow("suspended") << true;
-    }
-    void startupReplaysCachedFallbackWithoutSelectingInstance()
-    {
-        QFETCH(bool, suspended);
-        const auto previousSelection = APPLICATION->settings()->get("SelectedInstance");
-        auto* previousShell = this->shell;
-        auto restore = qScopeGuard([&] {
-            this->shell = previousShell;
-            APPLICATION->settings()->set("SelectedInstance", previousSelection);
-            window->activateWindow();
-            bridge->setArtworkFocused(true);
-        });
-        APPLICATION->settings()->set("SelectedInstance", "two");
-        QWidget host;
-        auto* shell = new Awake::Web::Shell(&host);
-        auto* native = new Awake::Web::Bridge(shell->assets(), [](const QString&) { return true; },
-            [](const QString&, const QString&) { return QVariantMap{{"ok", true}}; }, shell);
-        host.show();
-        shell->show();
-        native->setArtworkFocused(true);
-        QSignalSpy artwork(native, &Awake::Web::Bridge::artworkChanged);
-        native->scheduleState();
-        QTRY_VERIFY_WITH_TIMEOUT(!artwork.isEmpty(), 5000);
-        QCOMPARE(artwork.last().at(1).toString(), QString("awake://ui/assets/minecraft-background.png"));
-        shell->setSuspended(suspended);
-        shell->start(native);
-        this->shell = shell;
-        QTRY_VERIFY_WITH_TIMEOUT(shell->isReady(), 20000);
-        if (suspended) shell->setSuspended(false);
-        QTRY_VERIFY_WITH_TIMEOUT(evaluate("(() => { const image = document.querySelector('.artwork-image'); return image && image.complete && image.naturalWidth === 1920 && image.src === 'awake://ui/assets/minecraft-background.png'; })()").toBool(), 5000);
-        QVERIFY(!evaluate("Boolean(document.querySelector('.artwork-caption[role=status]'))").toBool());
-        host.close();
+        open("library");
     }
     void updateCheckThroughNativeBridge()
     {
@@ -381,8 +337,8 @@ class AwakeWebShellTest : public QObject {
         QTRY_COMPARE_WITH_TIMEOUT(checker->state().value("status").toString(), "error", 5000);
         QTRY_VERIFY(evaluate("document.querySelector('.update-dialog') !== null").toBool());
         QCOMPARE(evaluate("document.querySelector('.update-versions dd').textContent.trim()").toString(), checker->state().value("currentVersion").toString());
-        QTRY_VERIFY(evaluate("document.querySelector('.library-panel')?.inert || document.querySelector('.instance-select').closest('[inert]') !== null").toBool());
-        evaluate("document.querySelector('.update-dialog .modal-close-btn').click()");
+        QTRY_VERIFY(evaluate("document.querySelector('.instance-select').closest('[inert]') !== null").toBool());
+        evaluate("document.querySelector('.update-dialog .dialog-close').click()");
         QTRY_VERIFY(evaluate("document.querySelector('.update-dialog') === null").toBool());
     }
     void creationFailuresKeepTechnicalDetails()
@@ -398,7 +354,7 @@ class AwakeWebShellTest : public QObject {
             QVERIFY(detail.contains('\n'));
             QVERIFY(detail.contains("Proxy connection refused"));
             QTRY_VERIFY(evaluate("document.querySelector('.operation-error pre')?.textContent.includes('1.21.8')").toBool());
-            evaluate("document.querySelector('.operation-error .quiet').click()");
+            evaluate("document.querySelector('.dismiss-error').click()");
             QTRY_VERIFY(evaluate("document.querySelector('.operation-error') === null").toBool());
         }
     }
@@ -432,24 +388,24 @@ class AwakeWebShellTest : public QObject {
     }
     void javaPickerUsesNativeSettings()
     {
-        evaluate("document.querySelector('.account-actions .settings-button').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.settings-dialog') !== null").toBool());
-        evaluate("document.querySelectorAll('.settings-tab-btn')[1].click()");
+        open("settings");
+        QTRY_VERIFY(evaluate("document.querySelector('.settings-page') !== null").toBool());
+        evaluate("document.querySelector('.settings-tab-btn[data-tab=java]').click()");
         QTRY_COMPARE(evaluate("document.querySelectorAll('.java-option').length").toInt(), 8);
         evaluate("document.querySelector('[data-java-profile=zulu]').click()");
         QTRY_COMPARE(APPLICATION->settings()->get("AwakeJavaProfile").toString(), QString("zulu"));
         QVERIFY(APPLICATION->settings()->get("AutomaticJavaDownload").toBool());
         evaluate("document.querySelector('[data-java-profile=awake]').click()");
         QTRY_COMPARE(APPLICATION->settings()->get("AwakeJavaProfile").toString(), QString("awake"));
-        evaluate("document.querySelector('.modal-close-btn').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.settings-dialog') === null").toBool());
+        open("library");
+        QTRY_VERIFY(evaluate("document.querySelector('.launcher').dataset.page === 'library'").toBool());
     }
     void themedJvmMenuUsesNativePreferences()
     {
         const auto previousPreset = APPLICATION->settings()->get("AwakeJvmPreset");
-        evaluate("document.querySelector('.account-actions .settings-button').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.settings-dialog') !== null").toBool());
-        evaluate("document.querySelectorAll('.settings-tab-btn')[1].click()");
+        open("settings");
+        QTRY_VERIFY(evaluate("document.querySelector('.settings-page') !== null").toBool());
+        evaluate("document.querySelector('.settings-tab-btn[data-tab=java]').click()");
         QTRY_VERIFY(evaluate("document.querySelector('#global-jvm-preset')?.getAttribute('role') === 'combobox'").toBool());
         evaluate("document.querySelector('#global-jvm-preset').click()");
         QTRY_COMPARE(evaluate("document.querySelectorAll('#global-jvm-preset-listbox [role=option]').length").toInt(), 4);
@@ -457,8 +413,8 @@ class AwakeWebShellTest : public QObject {
         evaluate("document.querySelector('#global-jvm-preset-listbox [data-value=performance]').click()");
         QTRY_COMPARE(APPLICATION->settings()->get("AwakeJvmPreset").toString(), QString("performance"));
         QTRY_VERIFY(evaluate("document.querySelector('#global-jvm-preset-listbox') === null").toBool());
-        evaluate("document.querySelector('.settings-dialog .modal-close-btn').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.settings-dialog') === null").toBool());
+        open("library");
+        QTRY_VERIFY(evaluate("document.querySelector('.launcher').dataset.page === 'library'").toBool());
         APPLICATION->settings()->set("AwakeJvmPreset", previousPreset);
         bridge->scheduleState();
     }
@@ -467,7 +423,7 @@ class AwakeWebShellTest : public QObject {
         QCOMPARE(bridge->snapshot().value("totalMemoryMb").toULongLong(), HardwareInfo::installedRamMiB());
         auto* title = window->findChild<QLabel*>("awakeBrandTitle");
         QVERIFY(title);
-        QCOMPARE(title->font().pixelSize(), 28);
+        QCOMPARE(title->font().pixelSize(), 22);
         QCOMPARE(QFontInfo(title->font()).family(), QString("Bayon"));
         QCOMPARE(title->text(), QString("AWAKE LAUNCHER %1").arg(BuildConfig.versionString()));
         QVERIFY(!APPLICATION->logo().isNull());
@@ -477,24 +433,21 @@ class AwakeWebShellTest : public QObject {
             qPrintable(QString("Logo content %1, pixmap logical width %2, DPR %3")
                 .arg(logo->contentsRect().width()).arg(logo->pixmap().deviceIndependentSize().width())
                 .arg(logo->pixmap().devicePixelRatio())));
-        evaluate("document.querySelector('.account-actions .settings-button').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.settings-dialog') !== null").toBool());
-        evaluate("document.querySelectorAll('.settings-tab-btn')[1].click()");
+        open("settings");
+        QTRY_VERIFY(evaluate("document.querySelector('.settings-page') !== null").toBool());
         evaluate("document.querySelector('.settings-tab-btn[data-tab=memory]').click()");
         QTRY_COMPARE(evaluate("document.querySelectorAll('.ram-preset').length").toInt(), 16);
         const auto previous = APPLICATION->settings()->get("MaxMemAlloc");
         const auto overrideMb = HardwareInfo::installedRamMiB() + 1024;
-        evaluate(QString("(() => { const input = document.querySelector('.settings-dialog input[type=number]'); input.value = '%1'; input.dispatchEvent(new Event('change', {bubbles:true})); })()")
+        evaluate(QString("(() => { const input = document.querySelector('#max-memory'); input.value = '%1'; input.dispatchEvent(new Event('change', {bubbles:true})); })()")
                      .arg(overrideMb));
         QTRY_COMPARE(APPLICATION->settings()->get("MaxMemAlloc").toULongLong(), overrideMb);
         bridge->setPreference("maxMem", previous);
-        evaluate("document.querySelectorAll('.settings-tab-btn')[4].click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.brand-logo')?.complete && document.querySelector('.brand-logo')?.naturalWidth > 0").toBool());
-        QCOMPARE(evaluate("document.querySelector('.brand-version').textContent.trim()").toString(), BuildConfig.versionString());
-        QTest::qWait(150);
-        window->grab().save("W:/.validation/branding-020-native.png");
-        evaluate("document.querySelector('.modal-close-btn').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.settings-dialog') === null").toBool());
+        evaluate("document.querySelector('.settings-tab-btn[data-tab=updates]').click()");
+        QTRY_VERIFY(evaluate("document.querySelector('.about-brand img')?.complete && document.querySelector('.about-brand img')?.naturalWidth > 0").toBool());
+        QCOMPARE(evaluate("document.querySelector('.about-brand p').textContent.trim()").toString(), BuildConfig.versionString());
+        open("library");
+        QTRY_VERIFY(evaluate("document.querySelector('.launcher').dataset.page === 'library'").toBool());
     }
     void missingAccountPopupOpensWebAccounts()
     {
@@ -523,32 +476,32 @@ class AwakeWebShellTest : public QObject {
         controller.setParentWidget(window);
         controller.start();
         QVERIFY(captured);
-        QTRY_VERIFY(evaluate("document.querySelector('.empty-accounts') !== null").toBool());
-        QTRY_VERIFY(evaluate("document.activeElement.matches('.modal-footer .btn-primary')").toBool());
+        QTRY_VERIFY(evaluate("document.querySelector('.accounts-empty') !== null").toBool());
+        QTRY_VERIFY(evaluate("document.activeElement.matches('.add-microsoft')").toBool());
         QVERIFY(!QApplication::activeModalWidget());
-        evaluate("document.querySelector('.modal-close-btn').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.empty-accounts') === null").toBool());
+        evaluate("document.querySelector('.dialog-close').click()");
+        QTRY_VERIFY(evaluate("document.querySelector('.accounts-empty') === null").toBool());
         for (const auto& account : previousAccounts) accounts->addAccount(account);
     }
     void offlineNameAcceptsNativeTyping()
     {
-        auto cleanup = qScopeGuard([&] { evaluate("document.querySelector('.modal-close-btn')?.click()"); });
+        auto cleanup = qScopeGuard([&] { evaluate("document.querySelector('.dialog-close')?.click()"); });
         window->raise();
         window->activateWindow();
         QTRY_VERIFY(window->isActiveWindow());
         evaluate("document.querySelector('.account-button').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.modal-footer .btn-subtle') !== null").toBool());
-        evaluate("document.querySelector('.modal-footer .btn-subtle').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.inline-offline-box input') !== null").toBool());
+        QTRY_VERIFY(evaluate("document.querySelector('.add-offline') !== null").toBool());
+        evaluate("document.querySelector('.add-offline').click()");
+        QTRY_VERIFY(evaluate("document.querySelector('.offline-name') !== null").toBool());
         view->setFocus();
-        evaluate("document.querySelector('.inline-offline-box input').focus()");
-        QTRY_VERIFY(evaluate("document.hasFocus() && document.activeElement.matches('.inline-offline-box input')").toBool());
+        evaluate("document.querySelector('.offline-name').focus()");
+        QTRY_VERIFY(evaluate("document.hasFocus() && document.activeElement.matches('.offline-name')").toBool());
         // The keyboard belongs to the browser's own window, so the letters go there and not through Qt.
         GUITHREADINFO info{sizeof(GUITHREADINFO)};
         QVERIFY(GetGUIThreadInfo(GetWindowThreadProcessId(HWND(window->winId()), nullptr), &info));
         if (info.hwndFocus == HWND(window->winId())) QSKIP("Qt WebEngine takes its keyboard input through Qt");
         for (const char letter : QByteArray("awake_test")) PostMessageW(info.hwndFocus, WM_CHAR, letter, 1);
-        QTRY_COMPARE(evaluate("document.querySelector('.inline-offline-box input').value").toString(), QString("awake_test"));
+        QTRY_COMPARE(evaluate("document.querySelector('.offline-name').value").toString(), QString("awake_test"));
     }
     void nativeFolderUsesSelectedInstanceOnly()
     {
@@ -562,17 +515,17 @@ class AwakeWebShellTest : public QObject {
     void nativeRequestsOpenWebScreens()
     {
         APPLICATION->ShowGlobalSettings(window, "accounts");
-        QTRY_VERIFY(evaluate("document.querySelector('.account-card-list') !== null").toBool());
-        evaluate("document.querySelector('.modal-close-btn').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.account-card-list') === null").toBool());
+        QTRY_VERIFY(evaluate("document.querySelector('.accounts-dialog') !== null").toBool());
+        evaluate("document.querySelector('.dialog-close').click()");
+        QTRY_VERIFY(evaluate("document.querySelector('.accounts-dialog') === null").toBool());
         // A crash or a console request opens the web console instead of the old instance window.
         auto* instance = APPLICATION->instances()->getInstanceById(APPLICATION->settings()->get("SelectedInstance").toString());
         QVERIFY(instance);
         APPLICATION->showInstanceEditor(instance, "log");
-        QTRY_VERIFY(evaluate("document.querySelector('.instance-editor-window .platform-tab.is-active')?.dataset.section === 'log'").toBool());
+        QTRY_VERIFY(evaluate("document.querySelector('.instance-page .editor-tab[aria-current]')?.dataset.section === 'log'").toBool());
         for (auto* widget : QApplication::topLevelWidgets()) QVERIFY(!qobject_cast<InstanceWindow*>(widget) || !widget->isVisible());
-        evaluate("document.querySelector('.instance-editor-window .modal-close-btn').click()");
-        QTRY_VERIFY(evaluate("document.querySelector('.instance-editor-window') === null").toBool());
+        evaluate("document.querySelector('.back-button').click()");
+        QTRY_VERIFY(evaluate("document.querySelector('.instance-page') === null").toBool());
     }
     void standardDialogsUseThePopupLook()
     {

@@ -29,7 +29,6 @@ protected:
     void hideEvent(QHideEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 private:
-    void updateArtworkFocus();
     void repaintSoon();
     Assets* m_assets;
     Engine* m_engine;

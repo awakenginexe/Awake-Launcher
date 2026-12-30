@@ -15,7 +15,7 @@
 namespace Awake::Web {
 Shell::Shell(QWidget* parent) : QWidget(parent)
 {
-    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this] { updateArtworkFocus(); repaintSoon(); });
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this] { repaintSoon(); });
     setObjectName("awakeWebShell");
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -28,7 +28,7 @@ Shell::Shell(QWidget* parent) : QWidget(parent)
         QPainter painter(&skeleton);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(96, 165, 250, 28));
+        painter.setBrush(QColor(255, 255, 255, 12));
         painter.drawRoundedRect(QRectF(0, 0, 360, 40), 8, 8);
         painter.drawRoundedRect(QRectF(0, 56, 280, 40), 8, 8);
         painter.drawRoundedRect(QRectF(0, 112, 320, 40), 8, 8);
@@ -65,7 +65,6 @@ void Shell::start(Bridge* bridge)
         m_engine->widget()->show();
         m_engine->widget()->setFocus();
         setSuspended(m_suspended);
-        updateArtworkFocus();
     });
     m_started.start();
     m_timeout->start(20000);
@@ -94,7 +93,6 @@ void Shell::hideEvent(QHideEvent* event)
 {
     QWidget::hideEvent(event);
     setSuspended(true);
-    updateArtworkFocus();
 }
 
 void Shell::showEvent(QShowEvent* event)
@@ -103,7 +101,6 @@ void Shell::showEvent(QShowEvent* event)
     window()->installEventFilter(this);
     // Windows also sends show events around minimizing.
     setSuspended(window()->isMinimized());
-    updateArtworkFocus();
 }
 
 bool Shell::eventFilter(QObject* watched, QEvent* event)
@@ -112,7 +109,6 @@ bool Shell::eventFilter(QObject* watched, QEvent* event)
         if (event->type() == QEvent::WindowStateChange)
             setSuspended(window()->isMinimized() || !isVisible());
         if (event->type() == QEvent::WindowActivate || event->type() == QEvent::WindowDeactivate || event->type() == QEvent::WindowStateChange) {
-            updateArtworkFocus();
             repaintSoon();
         }
     }
@@ -124,12 +120,6 @@ void Shell::repaintSoon()
     // A composed frame can be dropped when activation changes, and an idle page presents no new one.
     for (const int delay : {0, 250, 1000})
         QTimer::singleShot(delay, this, [this] { if (m_engine) m_engine->repaint(); });
-}
-
-void Shell::updateArtworkFocus()
-{
-    if (!m_bridge) return;
-    m_bridge->setArtworkFocused(!m_suspended && isVisible() && !window()->isMinimized() && window()->isActiveWindow() && qApp->applicationState() == Qt::ApplicationActive);
 }
 
 void Shell::setSuspended(bool suspended)
