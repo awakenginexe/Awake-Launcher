@@ -6,6 +6,7 @@ import type { GpuSettings } from '../features/library/hardware.ts';
 import { privateGpuName } from '../features/library/hardware.ts';
 import { useHardwarePrivacy } from '../composables/useHardwarePrivacy.ts';
 import HardwareVisibility from './HardwareVisibility.vue';
+import Icon from './Icon.vue';
 import ThemedSelect from './ThemedSelect.vue';
 export interface GpuService {
   settings: () => Promise<unknown>;
@@ -21,8 +22,8 @@ const error = ref('');
 const saved = ref(false);
 const options = computed(() => [
   { value: 'automatic', label: props.t('gpuAutomatic') },
-  { value: 'powerSaving', label: props.t('gpuPowerSaving') + (data.value?.powerSavingName ? ` — ${privateGpuName(data.value.powerSavingName, gpuVisible.value)}` : '') },
-  { value: 'highPerformance', label: props.t('gpuHighPerformance') + (data.value?.highPerformanceName ? ` — ${privateGpuName(data.value.highPerformanceName, gpuVisible.value)}` : '') },
+  { value: 'powerSaving', label: props.t('gpuPowerSaving') + (data.value?.powerSavingName ? ` · ${privateGpuName(data.value.powerSavingName, gpuVisible.value)}` : '') },
+  { value: 'highPerformance', label: props.t('gpuHighPerformance') + (data.value?.highPerformanceName ? ` · ${privateGpuName(data.value.highPerformanceName, gpuVisible.value)}` : '') },
 ]);
 async function run(mode?: string) {
   if (mode && props.deferred && data.value) {
@@ -44,19 +45,28 @@ async function openWindows() {
 }
 onMounted(() => { if (!data.value) void run(); });
 </script>
+
 <template>
-  <div class="setting-block gpu-picker" :aria-busy="working">
-    <div class="hardware-label"><label for="gpu-preference">{{ t('gpuSelection') }}</label><HardwareVisibility :visible="gpuVisible" :label="t(gpuVisible ? 'hideGpu' : 'showGpu')" @toggle="gpuVisible = !gpuVisible" /></div>
+  <div class="gpu-picker" :aria-busy="working">
+    <div class="gpu-label"><label for="gpu-preference">{{ t('gpuSelection') }}</label><HardwareVisibility :visible="gpuVisible" :label="t(gpuVisible ? 'hideGpu' : 'showGpu')" @toggle="gpuVisible = !gpuVisible" /></div>
     <LoadingSkeleton v-if="working && !data" :label="t('working')" :rows="2" />
     <template v-if="data?.supported">
-      <ul class="gpu-devices"><li v-for="(device, index) in data.devices" :key="index">{{ privateGpuName(device.name, gpuVisible) }}</li></ul>
+      <ul class="gpu-devices secondary"><li v-for="(device, index) in data.devices" :key="index">{{ privateGpuName(device.name, gpuVisible) }}</li></ul>
       <ThemedSelect id="gpu-preference" :label="t('gpuSelection')" :model-value="data.mode" :options="options" :disabled="working" @update:model-value="run($event)" />
-      <p class="setting-hint">{{ t('gpuGlobalHint') }}</p>
-      <p class="setting-hint">{{ t('gpuWindowsHint') }}</p>
-      <button class="quiet" type="button" @click="openWindows">{{ t('gpuWindowsSettings') }}</button>
-      <p v-if="saved" class="setting-hint" role="status">{{ t('gpuSaved') }}</p>
+      <p v-if="saved" class="gpu-saved" role="status">{{ t('gpuSaved') }}</p>
+      <p class="hint">{{ t('gpuGlobalHint') }} {{ t('gpuWindowsHint') }}</p>
+      <button type="button" class="button gpu-windows" @click="openWindows"><Icon name="external" :size="15" />{{ t('gpuWindowsSettings') }}</button>
     </template>
-    <p v-else-if="data" class="setting-hint">{{ t('gpuUnsupported') }}</p>
-    <p v-if="error" role="alert">{{ error }} <button class="quiet" @click="run()">{{ t('retry') }}</button></p>
+    <p v-else-if="data" class="secondary">{{ t('gpuUnsupported') }}</p>
+    <p v-if="error" class="gpu-error" role="alert"><span class="error-text">{{ error }}</span><button type="button" class="button" @click="run()">{{ t('retry') }}</button></p>
   </div>
 </template>
+
+<style scoped>
+.gpu-picker { display: grid; gap: 12px; }
+.gpu-label { display: flex; align-items: center; gap: 4px; font-weight: 500; }
+.gpu-devices { margin-top: -8px; }
+.gpu-saved { color: var(--running); font-size: 13px; }
+.gpu-windows { justify-self: start; }
+.gpu-error { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+</style>

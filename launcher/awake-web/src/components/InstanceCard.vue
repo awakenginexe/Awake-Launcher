@@ -1,0 +1,68 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import type { Instance, SortMode } from '../features/library/model.ts';
+import { formatLastPlayedDay, formatPlaytimeShort } from '../features/library/playtime.ts';
+import type { Locale, MessageKey } from '../i18n/catalogs.ts';
+import CoverArt from './CoverArt.vue';
+import Icon from './Icon.vue';
+import InstanceIcon from './InstanceIcon.vue';
+import InstanceStatus from './InstanceStatus.vue';
+
+const props = defineProps<{ instance: Instance; sort: SortMode; locale: Locale; tabbable: boolean; t: (key: MessageKey) => string }>();
+const emit = defineEmits<{
+  (event: 'open'): void; (event: 'play'): void; (event: 'stop'): void; (event: 'pin'): void; (event: 'menu', button: HTMLElement): void;
+}>();
+const tabindex = computed(() => props.tabbable ? 0 : -1);
+// The extra fact is the one the library is sorted by; otherwise the version and loader say enough.
+const meta = computed(() => [
+  props.instance.minecraftVersion, props.instance.loader,
+  props.sort === 'LastLaunch' ? formatLastPlayedDay(props.instance.lastLaunch, props.locale)
+    : props.sort === 'TotalTimePlayed' && props.instance.totalTimePlayed ? formatPlaytimeShort(props.instance.totalTimePlayed, props.locale) : '',
+].filter(Boolean).join(' · '));
+</script>
+
+<template>
+  <li class="instance-item instance-card" :data-id="instance.id" :class="{ 'is-running': instance.running, 'is-broken': instance.broken, 'is-pinned': instance.pinned }">
+    <button type="button" class="instance-select" :tabindex="tabindex" @click="emit('open')">
+      <InstanceIcon :url="instance.iconUrl" :name="instance.name" :size="32" />
+      <span class="card-copy"><span class="instance-name" :title="instance.name">{{ instance.name }}</span><span class="instance-meta">{{ meta }}</span></span>
+    </button>
+    <div class="card-art">
+      <CoverArt :instance="instance" sizes="320px" :icon-size="56" />
+      <InstanceStatus class="card-status" :instance="instance" :t="t" />
+      <div class="card-tools">
+        <button type="button" class="art-button card-more" :tabindex="tabindex" aria-haspopup="menu" :aria-label="`${t('more')}: ${instance.name}`" :title="t('more')" @click="emit('menu', $event.currentTarget as HTMLElement)"><Icon name="more" :size="14" /></button>
+        <button type="button" class="art-button pin-toggle" :tabindex="tabindex" :aria-pressed="instance.pinned" :aria-label="`${t(instance.pinned ? 'unpin' : 'pin')}: ${instance.name}`" :title="t(instance.pinned ? 'unpin' : 'pin')" @click="emit('pin')"><Icon name="pin" :size="14" /></button>
+      </div>
+      <button v-if="instance.running" type="button" class="art-button card-play is-stop" :tabindex="tabindex" :aria-label="`${t('kill')}: ${instance.name}`" :title="t('kill')" @click="emit('stop')"><Icon name="stop" :size="16" /></button>
+      <button v-else-if="instance.canLaunch && !instance.broken" type="button" class="art-button card-play" :tabindex="tabindex" :aria-label="`${t('play')}: ${instance.name}`" :title="t('play')" @click="emit('play')"><Icon name="play" :size="16" /></button>
+    </div>
+  </li>
+</template>
+
+<style scoped>
+/* The name button comes first in the document, so keyboard and screen reader order starts with the instance and not with its tools. */
+.instance-card { position: relative; display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 8px; border-radius: 14px; content-visibility: auto; contain-intrinsic-size: auto 260px auto 214px; transition: background-color var(--motion); }
+.instance-card:hover, .instance-card:focus-within { background: var(--surface); }
+.instance-select { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 2px 4px; text-align: left; }
+.instance-select::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.instance-select:focus-visible { outline: none; }
+.instance-select:focus-visible::after { border-radius: 14px; outline: var(--focus-ring); outline-offset: -2px; }
+.instance-select > .instance-icon { margin-top: 2px; }
+.card-copy { min-width: 0; flex: 1; }
+.instance-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.instance-meta { display: block; overflow: hidden; color: var(--text-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.card-art { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-card); background: var(--raised); }
+.is-broken .card-art :deep(.cover-image) { filter: grayscale(1); opacity: .45; }
+.card-status { position: absolute; top: 8px; left: 8px; background: var(--over-art); }
+.card-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+.art-button { position: relative; z-index: 1; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-control); background: var(--over-art); color: var(--text); opacity: 0; transition: opacity var(--motion), background-color var(--motion); }
+.art-button:hover { background: #000; }
+.instance-card:hover .art-button, .instance-card:focus-within .art-button, .art-button.is-stop, .is-pinned .pin-toggle { opacity: 1; }
+.pin-toggle { color: var(--text-secondary); }
+.pin-toggle[aria-pressed='true'] { color: var(--text); }
+.card-play { position: absolute; right: 8px; bottom: 8px; width: 40px; height: 40px; background: var(--accent); color: var(--accent-ink); }
+.card-play:hover { background: var(--accent-hover); }
+.card-play.is-stop { background: var(--over-art); color: var(--danger); }
+.card-play.is-stop:hover { background: #000; }
+</style>

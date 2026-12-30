@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import Icon from './Icon.vue';
 import LoadingSkeleton from './LoadingSkeleton.vue';
-import { onUnmounted, ref } from 'vue';
+import ThemedSelect from './ThemedSelect.vue';
+import { computed, onUnmounted, ref } from 'vue';
 import type { MessageKey } from '../i18n/catalogs.ts';
 import type { PackEntry, PackVersion } from '../bridge/catalog.ts';
 import type { InstalledPack } from '../features/library/packUpdates.ts';
@@ -18,6 +20,9 @@ const versions = ref<PackVersion[]>([]);
 const release = ref('');
 const loading = ref(false);
 const error = ref('');
+const providers = [{ value: 'curseforge', label: 'CurseForge' }, { value: 'modrinth', label: 'Modrinth' }, { value: 'atlauncher', label: 'ATLauncher' }];
+const releases = computed(() => versions.value.map(item => ({ value: item.id, label: [item.name, item.minecraft, item.loader].filter(Boolean).join(' · ') })));
+const locked = computed(() => loading.value || props.busy || props.running);
 let revision = 0;
 onUnmounted(() => { ++revision; });
 function reset() { ++revision; packs.value = []; hasMore.value = false; offset = 0; selected.value = undefined; versions.value = []; release.value = ''; error.value = ''; loading.value = false; }
@@ -41,7 +46,7 @@ async function select(pack: PackEntry) {
   finally { if (request === revision) loading.value = false; }
 }
 async function link() {
-  if (!selected.value || !release.value || loading.value || props.running || props.busy) return;
+  if (!selected.value || !release.value || locked.value) return;
   const request = ++revision;
   loading.value = true; error.value = '';
   try {
@@ -53,43 +58,34 @@ async function link() {
 </script>
 
 <template>
-  <section class="pack-link-section" :aria-busy="loading">
+  <section class="editor-block pack-link-section" :aria-busy="loading">
     <h3>{{ t('packLinkTitle') }}</h3>
-    <p class="editor-hint">{{ t('packLinkExplanation') }}</p>
-    <p v-if="running" class="editor-hint">{{ t('packLinkStopGame') }}</p>
-    <div class="editor-toolbar">
-      <label for="pack-link-provider">{{ t('packLinkProvider') }}</label>
-      <select id="pack-link-provider" v-model="provider" class="glass-input" :disabled="loading || busy || running" @change="reset">
-        <option value="curseforge">CurseForge</option><option value="modrinth">Modrinth</option><option value="atlauncher">ATLauncher</option>
-      </select>
-    </div>
-    <div class="editor-toolbar">
-      <label for="pack-link-query">{{ t('searchPacks') }}</label>
-      <input id="pack-link-query" v-model="query" type="search" class="glass-input" :disabled="loading || busy || running" @input="reset" @keydown.enter.prevent="search()" />
-      <button class="btn-subtle pack-link-search" :disabled="loading || busy || running" @click="search()">{{ t('packLinkSearch') }}</button>
-    </div>
-    <LoadingSkeleton v-if="loading && !packs.length" :label="t('working')" :rows="3" />
-    <p v-if="error" role="alert">{{ error }}</p>
-    <ul v-if="packs.length" class="editor-file-list pack-link-results">
-      <li v-for="pack in packs" :key="pack.id" class="editor-file-row"><div class="editor-file-copy"><strong>{{ pack.name }}</strong><p>{{ pack.author }}</p></div><button class="btn-subtle" :aria-pressed="selected?.id === pack.id" :disabled="loading || busy || running" @click="select(pack)">{{ selected?.id === pack.id ? t('packSelected') : t('selectPack') }}</button></li>
+    <p class="secondary">{{ t(running ? 'packLinkStopGame' : 'packLinkExplanation') }}</p>
+    <form class="pack-link-tools" @submit.prevent="search()">
+      <ThemedSelect id="pack-link-provider" v-model="provider" :label="t('packLinkProvider')" :options="providers" :disabled="locked" @update:model-value="reset" />
+      <label class="search-field"><span class="visually-hidden">{{ t('searchPacks') }}</span><Icon name="search" :size="16" /><input id="pack-link-query" v-model="query" type="search" class="field" :placeholder="t('searchPacks')" :disabled="locked" @input="reset" /></label>
+      <button type="submit" class="button pack-link-search" :disabled="locked">{{ t('packLinkSearch') }}</button>
+    </form>
+    <LoadingSkeleton v-if="loading && !packs.length" :label="t('working')" />
+    <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+    <ul v-if="packs.length" class="rows pack-link-results">
+      <li v-for="pack in packs" :key="pack.id" class="row"><div class="row-copy"><strong>{{ pack.name }}</strong><p>{{ pack.author }}</p></div><button type="button" class="button" :aria-pressed="selected?.id === pack.id" :disabled="locked" @click="select(pack)"><Icon v-if="selected?.id === pack.id" name="check" :size="14" />{{ selected?.id === pack.id ? t('packSelected') : t('selectPack') }}</button></li>
     </ul>
-    <p v-else-if="!loading" class="editor-hint">{{ t('packLinkSearchHint') }}</p>
-    <button v-if="hasMore" class="btn-subtle pack-link-more" :disabled="loading || busy || running" @click="search(true)">{{ t('loadMore') }}</button>
+    <p v-else-if="!loading && !error" class="hint">{{ t('packLinkSearchHint') }}</p>
+    <button v-if="hasMore" type="button" class="button pack-link-more" :disabled="locked" @click="search(true)">{{ t('loadMore') }}</button>
     <template v-if="selected">
-      <label for="pack-link-release">{{ t('packLinkInstalledRelease') }}</label>
-      <div class="editor-toolbar">
-        <select id="pack-link-release" v-model="release" class="glass-input" :disabled="loading || busy || running || !versions.length"><option value="">{{ t('packLinkChooseRelease') }}</option><option v-for="version in versions" :key="version.id" :value="version.id">{{ [version.name, version.minecraft, version.loader].filter(Boolean).join(' · ') }}</option></select>
-        <button class="btn-primary pack-link-confirm" :disabled="loading || busy || running || !release" @click="link">{{ t('packLinkConfirm') }}</button>
+      <div class="pack-link-release field-label"><label for="pack-link-release">{{ t('packLinkInstalledRelease') }}</label>
+        <div><ThemedSelect id="pack-link-release" v-model="release" :label="t('packLinkInstalledRelease')" :placeholder="t('packLinkChooseRelease')" :options="releases" :disabled="locked || !versions.length" /><button type="button" class="button button-primary pack-link-confirm" :disabled="locked || !release" @click="link">{{ t('packLinkConfirm') }}</button></div>
       </div>
-      <p v-if="!loading && !versions.length && !error" class="editor-hint">{{ t('noPackVersions') }}</p>
+      <p v-if="!loading && !versions.length && !error" class="hint">{{ t('noPackVersions') }}</p>
     </template>
   </section>
 </template>
 
 <style scoped>
-.pack-link-section { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
-.editor-toolbar { flex-wrap: wrap; }
-.glass-input { flex: 1; min-width: 0; max-width: 100%; }
-.pack-link-results { max-height: 180px; overflow: auto; }
-.pack-link-confirm { color: var(--accent-contrast); background: #1d4ed8; }
+.pack-link-tools, .pack-link-release > div { display: flex; gap: 10px; }
+.pack-link-tools > :deep(.select-trigger) { width: 150px; flex-shrink: 0; }
+.pack-link-tools > .search-field, .pack-link-release :deep(.select-trigger) { flex: 1; min-width: 0; }
+.pack-link-results { max-height: 240px; padding: 0 12px; overflow-y: auto; border-radius: var(--radius-control); background: var(--rail); }
+.pack-link-more { justify-self: start; }
 </style>
