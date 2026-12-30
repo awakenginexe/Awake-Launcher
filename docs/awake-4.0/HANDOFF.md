@@ -12,7 +12,7 @@ Branch `feature/awake-launcher-4.0`, local only. Nothing has been pushed, merged
 
 ## Not done
 
-1. Rebuild the Qt WebEngine variant (`build-350`) after the redesign and run its web tests.
+1. Build the full launcher as the Qt WebEngine variant (`build-350`). Its web tests were rebuilt after the redesign and pass (`AwakeWebPolicy`, `AwakeWebBridge`, `AwakeWebShell`).
 2. Run the full `ctest` on the current state. Rerun `npm test` and the browser checks: the English `editorNoItems` text changed to "No {section} yet." after their last run.
 3. Startup and memory work. WebView2 used more startup CPU than Qt WebEngine (5.28 s against 3.42 s) and more private working set (159.6 against 149.1 MiB) with the old interface.
 4. Display scaling at 100 to 200 percent, and Thai and Chinese at 960x600, in the real launcher.
