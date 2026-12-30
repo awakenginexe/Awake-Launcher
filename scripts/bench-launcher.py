@@ -166,38 +166,56 @@ def wait_exit(pids, limit):
     return None, alive
 
 
+def start(exe, data, row):
+    # The markers must come from this start, not from an earlier one.
+    shutil.rmtree(data / "logs", ignore_errors=True)
+    began = time.perf_counter()
+    process = subprocess.Popen([str(Path(exe).resolve()), "--dir", str(data)], cwd=data)
+    markers = {"windowMs": "Main window shown.", "readyMs": "Awake frontend ready"}
+    while markers and time.perf_counter() - began < 60:
+        if process.poll() is not None:
+            raise RuntimeError(f"launcher exited early with {process.returncode}, see {data}")
+        text = "".join(p.read_text("utf-8", "replace") for p in (data / "logs").glob("*-0.log"))
+        for key in [k for k, marker in markers.items() if marker in text]:
+            row[key] = round((time.perf_counter() - began) * 1000)
+            del markers[key]
+        time.sleep(0.01)
+    if markers:
+        process.kill()
+        raise RuntimeError(f"no {list(markers)} marker within 60 s, see {data}")
+    return process
+
+
+def stop(process, row):
+    pids = {pid: p["created"] for pid, p in tree(process.pid).items()}
+    user32.PostMessageW(window(process.pid), 0x10, 0, 0)
+    row["exitMs"], row["leftover"] = wait_exit(pids, 20)
+    row["exitCode"] = process.poll()
+
+
 def run(args, count, index, image):
     data = Path(args.out).resolve() / f"data-{count}-{index}-{time.time_ns()}"
     data.mkdir(parents=True)
     fixture(data, count, image)
-    row, start = {"instances": count, "run": index}, time.perf_counter()
-    process = subprocess.Popen([str(Path(args.exe).resolve()), "--dir", str(data)], cwd=data)
+    row = {"instances": count, "run": index}
+    if args.warm:
+        # The first start also pays for antivirus scans of the new files, which players do not see again.
+        first = start(args.exe, data, {})
+        time.sleep(3)
+        stop(first, {})
+    process = start(args.exe, data, row)
     try:
-        markers = {"windowMs": "Main window shown.", "readyMs": "Awake frontend ready"}
-        while markers and time.perf_counter() - start < 60:
-            if process.poll() is not None:
-                raise RuntimeError(f"launcher exited early with {process.returncode}, see {data}")
-            text = "".join(p.read_text("utf-8", "replace") for p in (data / "logs").glob("*-0.log"))
-            for key in [k for k, marker in markers.items() if marker in text]:
-                row[key] = round((time.perf_counter() - start) * 1000)
-                del markers[key]
-            time.sleep(0.01)
-        if markers:
-            raise RuntimeError(f"no {list(markers)} marker within 60 s, see {data}")
         time.sleep(args.settle)
         row["startupCpuSeconds"] = round(sum(p["cpu"] for p in tree(process.pid).values()), 2)
         row["idle"] = idle(process.pid, args.seconds)
-        hwnd = window(process.pid)
         if args.minimized:
+            hwnd = window(process.pid)
             user32.ShowWindow(hwnd, 6)
             time.sleep(args.settle)
             row["minimized"] = idle(process.pid, args.seconds)
             user32.ShowWindow(hwnd, 9)
             time.sleep(1)
-        pids = {pid: p["created"] for pid, p in tree(process.pid).items()}
-        user32.PostMessageW(hwnd, 0x10, 0, 0)
-        row["exitMs"], row["leftover"] = wait_exit(pids, 20)
-        row["exitCode"] = process.poll()
+        stop(process, row)
     finally:
         if process.poll() is None:
             process.kill()
@@ -223,6 +241,7 @@ def main():
     parser.add_argument("--settle", type=float, default=8)
     parser.add_argument("--seconds", type=int, default=10)
     parser.add_argument("--minimized", action="store_true")
+    parser.add_argument("--warm", action="store_true", help="measure the second start on the same data")
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
     out = Path(args.out)

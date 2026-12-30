@@ -101,7 +101,8 @@ void Shell::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
     window()->installEventFilter(this);
-    setSuspended(false);
+    // Windows also sends show events around minimizing.
+    setSuspended(window()->isMinimized());
     updateArtworkFocus();
 }
 

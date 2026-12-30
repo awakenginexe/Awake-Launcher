@@ -404,6 +404,7 @@ class AwakeWebShellTest : public QObject {
     }
     void windowEdgesStayResizable()
     {
+        if (!FindWindowExW(HWND(view->winId()), nullptr, L"AwakeWindowEdges", nullptr)) QSKIP("Only the WebView2 engine keeps the window edges above the page");
         window->showNormal();
         QTest::qWait(100);
         const auto hwnd = HWND(window->winId());
