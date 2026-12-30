@@ -119,7 +119,7 @@ public:
         m_view = new QWebEngineView(parent);
         auto* page = new Page(m_profile, m_view);
         m_view->setPage(page);
-        page->setBackgroundColor(QColor("#101311"));
+        page->setBackgroundColor(QColor("#0f1113"));
         auto* settings = page->settings();
         settings->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, false);
         settings->setAttribute(QWebEngineSettings::JavascriptCanAccessClipboard, false);

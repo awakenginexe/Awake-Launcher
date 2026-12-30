@@ -11,7 +11,7 @@ import MemoryPresets from '../components/MemoryPresets.vue';
 import ThemedSelect from '../components/ThemedSelect.vue';
 import UpdateActions from '../components/UpdateActions.vue';
 import UpdateDetails from '../components/UpdateDetails.vue';
-import logoUrl from '../../../../program_info/awake-launcher.png';
+import logoUrl from '../../../../program_info/io.github.awakenginexe.AwakeLauncher_256.png';
 
 const props = defineProps<{
   tab: string; settings: LauncherSettings; updates: UpdateState; busy: boolean; enabled: boolean; totalMemoryMb: number;

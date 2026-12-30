@@ -68,6 +68,9 @@ int main(int argc, char* argv[])
     console::WindowsConsoleGuard _consoleGuard;
 #endif
 
+    // One native child (the web view host) must not turn every widget beside it into a native window: that costs 250 ms at startup.
+    QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+
     // initialize Qt
     Application app(argc, argv);
     switch (app.status()) {

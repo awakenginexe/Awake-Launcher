@@ -47,7 +47,7 @@ void initialize() {}
 
 namespace {
 constexpr auto pageUrl = L"awake://ui/";
-constexpr QRgb background = 0xff101311;
+constexpr QRgb background = 0xff0f1113;
 
 QString take(LPWSTR text)
 {

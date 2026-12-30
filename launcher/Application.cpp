@@ -1841,11 +1841,7 @@ MainWindow* Application::showMainWindow(bool minimized)
         m_mainWindow = new MainWindow();
         m_mainWindow->restoreState(QByteArray::fromBase64(APPLICATION->settings()->get("MainWindowState").toString().toUtf8()));
         const auto savedGeometry = APPLICATION->settings()->get("MainWindowGeometry").toString();
-        if (!savedGeometry.isEmpty()) {
-            m_mainWindow->restoreGeometry(QByteArray::fromBase64(savedGeometry.toUtf8()));
-        } else {
-            m_mainWindow->resize(1024, 580);
-        }
+        if (!savedGeometry.isEmpty()) m_mainWindow->restoreGeometry(QByteArray::fromBase64(savedGeometry.toUtf8()));
 
         if (minimized) {
             m_mainWindow->showMinimized();

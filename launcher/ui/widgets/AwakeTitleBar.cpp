@@ -19,6 +19,8 @@
 #endif
 
 namespace {
+constexpr int titleBarHeight = 40;
+
 class BrandTitleLabel final : public QLabel {
 public:
     using QLabel::QLabel;
@@ -39,10 +41,49 @@ protected:
         painter.fillPath(brandPath, Qt::white);
         const auto versionBounds = versionPath.boundingRect();
         QLinearGradient gradient(versionBounds.topLeft(), versionBounds.topRight());
-        gradient.setColorAt(0, QColor("#93c5fd"));
-        gradient.setColorAt(1, QColor("#3b82f6"));
+        gradient.setColorAt(0, QColor("#8fd4ff"));
+        gradient.setColorAt(1, QColor("#3db4ff"));
         painter.fillPath(versionPath, gradient);
     }
+};
+
+// Windows caption button. Its symbol is drawn: one the interface font lacks would make Qt search every installed font at startup.
+class CaptionButton final : public QPushButton {
+public:
+    enum class Symbol { Minimize, Maximize, Close };
+    CaptionButton(Symbol symbol, const QString& name, QWidget* parent) : QPushButton(parent), m_symbol(symbol)
+    {
+        setFixedSize(46, titleBarHeight);
+        setToolTip(name);
+        setAccessibleName(name);
+        setFocusPolicy(Qt::NoFocus);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        const bool close = m_symbol == Symbol::Close;
+        if (isDown()) painter.fillRect(rect(), close ? QColor("#a82a20") : QColor(255, 255, 255, 14));
+        else if (underMouse()) painter.fillRect(rect(), close ? QColor("#c42b1c") : QColor(255, 255, 255, 24));
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(underMouse() ? QColor("#ffffff") : QColor("#a5abb3"), 1));
+        const QRectF box(width() / 2 - 4.5, height() / 2 - 4.5, 9, 9);
+        if (m_symbol == Symbol::Minimize) {
+            painter.drawLine(QPointF(box.left(), box.center().y()), QPointF(box.right(), box.center().y()));
+        } else if (close) {
+            painter.drawLine(box.topLeft(), box.bottomRight());
+            painter.drawLine(box.topRight(), box.bottomLeft());
+        } else if (window()->isMaximized()) {
+            painter.drawRoundedRect(box.adjusted(0, 2, -2, 0), 1, 1);
+            painter.drawPolyline(QPolygonF{{box.left() + 2.5, box.top()}, box.topRight(), {box.right(), box.bottom() - 2.5}});
+        } else {
+            painter.drawRoundedRect(box, 1, 1);
+        }
+    }
+
+private:
+    Symbol m_symbol;
 };
 }
 
@@ -50,17 +91,17 @@ AwakeTitleBar::AwakeTitleBar(QWidget* targetWindow, QWidget* parent)
     : QWidget(parent), m_window(targetWindow)
 {
     setObjectName("awakeTitleBar");
-    setFixedHeight(46);
+    setFixedHeight(titleBarHeight);
 
     auto* layout = new QHBoxLayout(this);
-    layout->setContentsMargins(14, 0, 14, 0);
+    layout->setContentsMargins(14, 0, 0, 0);
     layout->setSpacing(8);
 
     // App Logo
     m_logoLabel = new QLabel(this);
     m_logoLabel->setObjectName("titleBarLogo");
-    m_logoLabel->setFixedSize(30, 30);
-    m_logoLabel->setPixmap(APPLICATION->logo().pixmap(30, 30));
+    m_logoLabel->setFixedSize(24, 24);
+    m_logoLabel->setPixmap(APPLICATION->logo().pixmap(24, 24));
     layout->addWidget(m_logoLabel, 0, Qt::AlignVCenter);
 
     static const int bayonFont = QFontDatabase::addApplicationFont(QStringLiteral(":/awake/fonts/Bayon-Regular.ttf"));
@@ -70,52 +111,20 @@ AwakeTitleBar::AwakeTitleBar(QWidget* targetWindow, QWidget* parent)
     m_titleLabel = new BrandTitleLabel(titleText, this);
     m_titleLabel->setObjectName("awakeBrandTitle");
     QFont titleFont(QStringLiteral("Bayon"));
-    titleFont.setPixelSize(28);
+    titleFont.setPixelSize(22);
     m_titleLabel->setFont(titleFont);
-    m_titleLabel->setStyleSheet(QStringLiteral("font-family: 'Bayon'; font-size: 28px; font-weight: 400;"));
+    m_titleLabel->setStyleSheet(QStringLiteral("font-family: 'Bayon'; font-size: 22px; font-weight: 400;"));
     layout->addWidget(m_titleLabel, 0, Qt::AlignVCenter);
 
     layout->addStretch();
 
-    // MacOS-style traffic light buttons container
-    auto* controlsWidget = new QWidget(this);
-    controlsWidget->setObjectName("macControls");
-    auto* controlsLayout = new QHBoxLayout(controlsWidget);
-    controlsLayout->setContentsMargins(0, 0, 0, 0);
-    controlsLayout->setSpacing(8);
-    controlsLayout->setAlignment(Qt::AlignVCenter);
-
-    // Minimize (Yellow)
-    m_minButton = new QPushButton(controlsWidget);
-    m_minButton->setObjectName("macMinBtn");
-    m_minButton->setFixedSize(13, 13);
-    m_minButton->setText(QStringLiteral("−"));
-    m_minButton->setToolTip(tr("Minimize"));
-    m_minButton->setCursor(Qt::PointingHandCursor);
-    m_minButton->setFocusPolicy(Qt::NoFocus);
-    controlsLayout->addWidget(m_minButton, 0, Qt::AlignVCenter);
-
-    // Maximize / Restore (Green)
-    m_maxButton = new QPushButton(controlsWidget);
-    m_maxButton->setObjectName("macMaxBtn");
-    m_maxButton->setFixedSize(13, 13);
-    m_maxButton->setText(QStringLiteral("+"));
-    m_maxButton->setToolTip(tr("Maximize"));
-    m_maxButton->setCursor(Qt::PointingHandCursor);
-    m_maxButton->setFocusPolicy(Qt::NoFocus);
-    controlsLayout->addWidget(m_maxButton, 0, Qt::AlignVCenter);
-
-    // Close (Red)
-    m_closeButton = new QPushButton(controlsWidget);
-    m_closeButton->setObjectName("macCloseBtn");
-    m_closeButton->setFixedSize(13, 13);
-    m_closeButton->setText(QStringLiteral("✕"));
-    m_closeButton->setToolTip(tr("Close"));
-    m_closeButton->setCursor(Qt::PointingHandCursor);
-    m_closeButton->setFocusPolicy(Qt::NoFocus);
-    controlsLayout->addWidget(m_closeButton, 0, Qt::AlignVCenter);
-
-    layout->addWidget(controlsWidget, 0, Qt::AlignVCenter);
+    auto* controls = new QHBoxLayout;
+    controls->setSpacing(0);
+    m_minButton = new CaptionButton(CaptionButton::Symbol::Minimize, tr("Minimize"), this);
+    m_maxButton = new CaptionButton(CaptionButton::Symbol::Maximize, tr("Maximize"), this);
+    m_closeButton = new CaptionButton(CaptionButton::Symbol::Close, tr("Close"), this);
+    for (auto* button : {m_minButton, m_maxButton, m_closeButton}) controls->addWidget(button);
+    layout->addLayout(controls);
 
     connect(m_minButton, &QPushButton::clicked, this, [this]() {
         if (m_window) m_window->showMinimized();
@@ -186,11 +195,5 @@ void AwakeTitleBar::mouseDoubleClickEvent(QMouseEvent* event)
 void AwakeTitleBar::paintEvent(QPaintEvent* event)
 {
     Q_UNUSED(event);
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-
-    // Seamless dark glass top bar
-    p.fillRect(rect(), QColor(6, 11, 20, 245));
-    p.setPen(QPen(QColor(96, 165, 250, 25), 1));
-    p.drawLine(0, height() - 1, width(), height() - 1);
+    QPainter(this).fillRect(rect(), QColor("#0b0c0e"));
 }

@@ -504,8 +504,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     retranslateUi();
     ui->mainToolBar->hide();
     ui->instanceToolBar->hide();
-    setMinimumSize(m_webMode ? QSize(1320, 780) : QSize(900, 620));
-    resize(m_webMode ? QSize(1320, 780) : QSize(1024, 580));
+    setMinimumSize(m_webMode ? QSize(960, 600) : QSize(900, 620));
+    resize((m_webMode ? QSize(1320, 820) : QSize(1024, 620)).boundedTo(screen()->availableSize()));
 
 #if defined(Q_OS_WIN)
     setWindowFlags(Qt::FramelessWindowHint | Qt::Window);

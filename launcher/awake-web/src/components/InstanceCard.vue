@@ -42,7 +42,7 @@ const meta = computed(() => [
 
 <style scoped>
 /* The name button comes first in the document, so keyboard and screen reader order starts with the instance and not with its tools. */
-.instance-card { position: relative; display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 8px; border-radius: 14px; content-visibility: auto; contain-intrinsic-size: auto 260px auto 214px; transition: background-color var(--motion); }
+.instance-card { position: relative; display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 8px; border-radius: 14px; transition: background-color var(--motion); }
 .instance-card:hover, .instance-card:focus-within { background: var(--surface); }
 .instance-select { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 2px 4px; text-align: left; }
 .instance-select::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }

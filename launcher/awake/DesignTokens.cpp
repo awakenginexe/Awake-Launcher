@@ -6,33 +6,33 @@ QColor color(Color token)
 {
     switch (token) {
         case Color::Background:
-            return QColor("#060b13");
+            return QColor("#0f1113");
         case Color::Elevated:
-            return QColor("#0b1424");
+            return QColor("#17191c");
         case Color::Secondary:
-            return QColor("#111f38");
+            return QColor("#1e2125");
         case Color::Text:
-            return QColor("#f8fafc");
+            return QColor("#eceef0");
         case Color::SecondaryText:
-            return QColor("#94a3b8");
+            return QColor("#a5abb3");
         case Color::DisabledText:
-            return QColor("#64748b");
+            return QColor("#757c85");
         case Color::Border:
-            return QColor("#64748b");
+            return QColor("#757c85");
         case Color::Accent:
-            return QColor("#3b82f6");
+            return QColor("#3db4ff");
         case Color::AccentHover:
-            return QColor("#60a5fa");
+            return QColor("#66c5ff");
         case Color::Success:
-            return QColor("#38bdf8");
+            return QColor("#5fd38d");
         case Color::Warning:
-            return QColor("#f59e0b");
+            return QColor("#f2b84b");
         case Color::Error:
-            return QColor("#ef4444");
+            return QColor("#ff6b6b");
         case Color::Selection:
-            return QColor("#172554");
+            return QColor("#1f3a4d");
         case Color::Focus:
-            return QColor("#60a5fa");
+            return QColor("#66c5ff");
     }
     return {};
 }
