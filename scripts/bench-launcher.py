@@ -190,7 +190,7 @@ def stop(process, row):
     pids = {pid: p["created"] for pid, p in tree(process.pid).items()}
     user32.PostMessageW(window(process.pid), 0x10, 0, 0)
     row["exitMs"], row["leftover"] = wait_exit(pids, 20)
-    row["exitCode"] = process.poll()
+    row["exitCode"] = None if row["leftover"] is None or process.pid in row["leftover"] else process.wait(5)
 
 
 def run(args, count, index, image):
