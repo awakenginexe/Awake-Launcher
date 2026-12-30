@@ -146,6 +146,7 @@
 #include "awake/LibraryWidget.h"
 #ifdef AWAKE_WEB_ENABLED
 #include "awake/web/AwakeWebBridge.h"
+#include "awake/web/AwakeWebEngine.h"
 #include "awake/web/AwakePackCatalog.h"
 #include "awake/web/AwakeWebPolicy.h"
 #include "InstanceImportTask.h"
@@ -547,6 +548,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 }
 
 #ifdef AWAKE_WEB_ENABLED
+void MainWindow::offerWebRuntime()
+{
+    auto* box = new QMessageBox(QMessageBox::Information, tr("Microsoft Edge WebView2 is missing"),
+                                tr("Awake Launcher shows its interface with Microsoft Edge WebView2, which is not on this PC.\n\nInstall it from Microsoft, then start the launcher again. "
+                                   "Until then you can play and manage your instances in the basic interface."), QMessageBox::NoButton, this);
+    box->setObjectName("awakeWebRuntimeMissing");
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->addButton(tr("Not now"), QMessageBox::RejectRole);
+    auto* install = box->addButton(tr("Get WebView2"), QMessageBox::AcceptRole);
+    box->setDefaultButton(install);
+    connect(install, &QPushButton::clicked, this, [] { DesktopServices::openUrl(QUrl("https://go.microsoft.com/fwlink/p/?LinkId=2124703")); });
+    box->open();
+}
+
 void MainWindow::showWidgetFrontend(const QString& reason)
 {
     if (!m_webMode) return;
@@ -570,6 +585,7 @@ void MainWindow::showWidgetFrontend(const QString& reason)
         qWarning() << reason;
         statusBar()->showMessage(reason);
     }
+    if (!Awake::Web::Engine::runtimeInstalled()) offerWebRuntime();
     view->setFocus();
 }
 

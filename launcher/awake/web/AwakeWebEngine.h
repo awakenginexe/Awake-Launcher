@@ -18,6 +18,8 @@ class Engine : public QObject {
 public:
     enum class State { Loading, Active, Suspended };
     static Engine* create(Assets* assets, QWidget* parent);
+    // WebView2 belongs to Windows, not to the launcher, so it can be missing.
+    static bool runtimeInstalled();
     using QObject::QObject;
 
     virtual QWidget* widget() const = 0;

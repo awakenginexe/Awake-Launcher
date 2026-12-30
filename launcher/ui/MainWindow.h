@@ -227,6 +227,7 @@ class MainWindow : public QMainWindow {
 #ifdef AWAKE_WEB_ENABLED
     QVariantMap invokeWebAction(const QString& action, const QString& id);
     void showWidgetFrontend(const QString& reason = {});
+    void offerWebRuntime();
     bool requestWeb(const std::function<void(Awake::Web::Bridge*)>& signal);
 #endif
 

@@ -108,7 +108,7 @@ if(Launcher_ENABLE_AWAKE_WEB)
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;AWAKE_FRONTEND=widgets;AWAKE_TEST_RELATIVE_DATA_DIR=1;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts"
             TIMEOUT 60)
         ecm_add_test(AwakeWebShell_test.cpp LINK_LIBRARIES Launcher_logic Qt6::Test TEST_NAME AwakeWebShell)
-        set_tests_properties(AwakeWebShell PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows" TIMEOUT 90)
+        set_tests_properties(AwakeWebShell PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows" TIMEOUT 120)
         # The launcher's manifest, so that windows behave here as they do in the launcher.
         target_sources(AwakeWebShell PRIVATE "${CMAKE_BINARY_DIR}/program_info/${Launcher_APP_BINARY_NAME}.rc")
     endif()

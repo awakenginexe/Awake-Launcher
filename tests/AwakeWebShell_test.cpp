@@ -42,6 +42,7 @@
 #include "ui/InstanceWindow.h"
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <tlhelp32.h>
 #endif
 
 class AwakeWebShellTest : public QObject {
@@ -88,6 +89,23 @@ class AwakeWebShellTest : public QObject {
         view = window->findChild<QWidget*>("awakeWebView");
         bridge = window->findChild<Awake::Web::Bridge*>();
         QVERIFY(view && bridge);
+    }
+    // Only the WebView2 engine keeps the window edges above the page.
+    bool webView2() const { return FindWindowExW(HWND(view->winId()), nullptr, L"AwakeWindowEdges", nullptr); }
+    // Ends the browser this test itself started, never one that belongs to another application.
+    static int killOwnBrowser()
+    {
+        const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        PROCESSENTRY32W entry{sizeof(PROCESSENTRY32W)};
+        int killed = 0;
+        for (auto more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
+            if (entry.th32ParentProcessID != GetCurrentProcessId() || _wcsicmp(entry.szExeFile, L"msedgewebview2.exe")) continue;
+            const auto process = OpenProcess(PROCESS_TERMINATE, FALSE, entry.th32ProcessID);
+            killed += TerminateProcess(process, 1) ? 1 : 0;
+            CloseHandle(process);
+        }
+        CloseHandle(snapshot);
+        return killed;
     }
     void open(const QString& page) { evaluate(QString("document.querySelector('.rail [data-page=%1]').click()").arg(page)); }
     // Counts page timers that ran while the browser was suspended; a frozen page runs none.
@@ -360,7 +378,7 @@ class AwakeWebShellTest : public QObject {
     }
     void windowEdgesStayResizable()
     {
-        if (!FindWindowExW(HWND(view->winId()), nullptr, L"AwakeWindowEdges", nullptr)) QSKIP("Only the WebView2 engine keeps the window edges above the page");
+        if (!webView2()) QSKIP("Only the WebView2 engine keeps the window edges above the page");
         window->showNormal();
         QTest::qWait(100);
         const auto hwnd = HWND(window->winId());
@@ -621,6 +639,55 @@ class AwakeWebShellTest : public QObject {
         QTRY_VERIFY_WITH_TIMEOUT(view->isVisible(), 20000);
         QTRY_COMPARE(evaluate("document.querySelectorAll('.instance-select').length").toInt(), 2);
         editor->close();
+    }
+    void closingWhileTheBrowserStartsIsSafe()
+    {
+        for (const int delay : {0, 1, 20, 60, 120, 250, 0, 120}) {
+            QWidget host;
+            auto* starting = new Awake::Web::Shell(&host);
+            auto* native = new Awake::Web::Bridge(starting->assets(), [](const QString&) { return true; },
+                [](const QString&, const QString&) { return QVariantMap{{"ok", true}}; }, starting);
+            QSignalSpy failures(starting, &Awake::Web::Shell::failed);
+            host.show();
+            starting->start(native);
+            QTest::qWait(delay);
+            QCOMPARE(failures.count(), 0);
+        }
+        QTest::qWait(500);
+        QCOMPARE(evaluate("document.querySelectorAll('.instance-select').length").toInt(), 2);
+    }
+    void browserCrashReloadsTheInterface()
+    {
+        if (!webView2()) QSKIP("Qt WebEngine runs its browser inside the launcher");
+        QSignalSpy failures(shell, &Awake::Web::Shell::failed);
+        evaluate("window.__beforeCrash = true");
+        QCOMPARE(killOwnBrowser(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(evaluate("window.__beforeCrash ? 0 : document.querySelectorAll('.instance-select').length").toInt(), 2, 30000);
+        QCOMPARE(failures.count(), 0);
+        open("settings");
+        QTRY_VERIFY(evaluate("document.querySelector('.settings-page') !== null").toBool());
+    }
+    void missingRuntimeOffersTheInstaller()
+    {
+        if (!webView2()) QSKIP("Qt WebEngine ships with the launcher");
+        window->close();
+        qputenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", "C:\\awake-test-no-webview2");
+        const auto restore = qScopeGuard([] { qunsetenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"); });
+        window = APPLICATION->showMainWindow(false);
+        QPointer<QMessageBox> offer;
+        QTRY_VERIFY((offer = window->findChild<QMessageBox*>("awakeWebRuntimeMissing")) && offer->isVisible());
+        QVERIFY(!window->webFrontendActive());
+        QVERIFY(QDir().mkpath(QCoreApplication::applicationDirPath() + "/.validation"));
+        offer->grab().save(QCoreApplication::applicationDirPath() + "/.validation/runtime-missing.png");
+        folderUrl.clear();
+        QDesktopServices::setUrlHandler("https", this, "recordFolder");
+        offer->defaultButton()->click();
+        QDesktopServices::unsetUrlHandler("https");
+        QCOMPARE(folderUrl.host(), QString("go.microsoft.com"));
+        QTRY_VERIFY(offer.isNull());
+        // The launcher itself stays usable.
+        QVERIFY(window->isVisible());
+        QCOMPARE(APPLICATION->instances()->count(), 2);
     }
 };
 

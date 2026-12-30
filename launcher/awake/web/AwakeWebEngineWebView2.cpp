@@ -64,6 +64,12 @@ ComPtr<T> as(const Source& source)
     return result;
 }
 
+QString runtimeVersion()
+{
+    LPWSTR version = nullptr;
+    return SUCCEEDED(GetAvailableCoreWebView2BrowserVersionString(nullptr, &version)) ? take(version) : QString();
+}
+
 // The child window that carries the browser.
 class Host final : public QWidget {
 public:
@@ -136,12 +142,12 @@ public:
             if (m_view) m_view->PostWebMessageAsJson(reinterpret_cast<LPCWSTR>(json.utf16()));
         }, this);
         m_host->window()->installEventFilter(this);
-        LPWSTR installed = nullptr;
-        if (FAILED(GetAvailableCoreWebView2BrowserVersionString(nullptr, &installed))) {
+        const auto version = runtimeVersion();
+        if (version.isEmpty()) {
             fail(Shell::tr("The Microsoft Edge WebView2 Runtime is not installed. The widget interface is available."));
             return;
         }
-        qInfo() << "Awake frontend engine: WebView2" << take(installed);
+        qInfo() << "Awake frontend engine: WebView2" << version;
         create();
     }
 
@@ -476,5 +482,6 @@ private:
 };
 }
 
+bool Engine::runtimeInstalled() { return !runtimeVersion().isEmpty(); }
 Engine* Engine::create(Assets* assets, QWidget* parent) { return new WebViewEngine(assets, parent); }
 }  // namespace Awake::Web

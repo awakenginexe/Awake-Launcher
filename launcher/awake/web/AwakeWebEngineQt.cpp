@@ -195,6 +195,7 @@ private:
 };
 }
 
+bool Engine::runtimeInstalled() { return true; }
 Engine* Engine::create(Assets* assets, QWidget* parent) { return new QtEngine(assets, parent); }
 }  // namespace Awake::Web
 
