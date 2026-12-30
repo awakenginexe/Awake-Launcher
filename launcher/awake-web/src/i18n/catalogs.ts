@@ -118,7 +118,7 @@ export const en = {
   editorRemoveAria: 'Remove {name}',
   editorRemove: 'Remove',
   editorNoMatchingItems: 'No matching items.',
-  editorNoItems: 'No {section} items found.',
+  editorNoItems: 'No {section} yet.',
   editorVersionsHint: 'Use advanced tools to edit single components, libraries, or jar mods.',
   editorGameVersion: 'Game version',
   editorChangeVersion: 'Change version',
