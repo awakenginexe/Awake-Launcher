@@ -149,7 +149,9 @@ export function useLauncher() {
     if (id) void run('launchInstance', [id]);
   }
   const action = (name: Action, id = '') => name === 'launch' ? launch(id) : run('invokeAction', [name, id], 120_000);
-  const preference = (key: PreferenceKey | string, value: unknown) => run('setPreference', [key, value]);
+  // Not a blocking action: a setting changed while something else runs must be saved, not dropped.
+  const preference = (key: PreferenceKey | string, value: unknown): Promise<void> => javaCall('setPreference', [key, value])
+    .then(() => {}, error => showFailure(error, async () => { failure.value = null; await preference(key, value); }));
   async function queryCatalog<T = CatalogResult>(method: string, args: unknown[], options?: RequestOptions): Promise<T> {
     if (!catalog || status.value !== 'ready') throw new BridgeError('disconnected', 'The native bridge is not ready');
     return catalog.request<T>(method, args, options);
@@ -217,5 +219,5 @@ export function useLauncher() {
     disposeSignals.forEach(dispose => dispose());
     motionQuery.removeEventListener('change', motionChanged);
   });
-  return { state, status, totalPlaytime, busy, failure, reducedMotion, systemMotion, t, connect, select, launch, action, preference, searchPacks, packVersions, minecraftVersions, browseArchive, localInstances, editorChange, editorRequest, accountsRequest, instanceDetails, instanceCommand, javaService, modService, skinService, coverService, gpuService, gpuChoice, continueGpuLaunch, updateService, packService, packChoice, decidePackUpdate, packConfirmation, confirmPackUpdate };
+  return { state, status, totalPlaytime, busy, failure, showFailure, reducedMotion, systemMotion, t, connect, select, launch, action, preference, searchPacks, packVersions, minecraftVersions, browseArchive, localInstances, editorChange, editorRequest, accountsRequest, instanceDetails, instanceCommand, javaService, modService, skinService, coverService, gpuService, gpuChoice, continueGpuLaunch, updateService, packService, packChoice, decidePackUpdate, packConfirmation, confirmPackUpdate };
 }

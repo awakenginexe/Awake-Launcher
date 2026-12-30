@@ -13,7 +13,7 @@ function fakeHost(methods = ['snapshot', 'selectInstance'], signals = ['stateCha
   const send = (data: unknown) => deliver({ data });
   const connected = () => {
     const native = connectChannel({ chrome: { webview: host } }, 200);
-    send({ v: 1, type: 'welcome', session: 's1', methods, signals });
+    send({ v: 1, type: 'welcome', id: sent.at(-1)?.id, session: 's1', methods, signals });
     return native;
   };
   return { host, sent, send, connected };
@@ -22,7 +22,7 @@ function fakeHost(methods = ['snapshot', 'selectInstance'], signals = ['stateCha
 test('the page introduces itself and calls carry the session and an increasing id', async () => {
   const { sent, send, connected } = fakeHost();
   const native = await connected();
-  assert.deepEqual(sent[0], { v: 1, type: 'hello' });
+  assert.deepEqual(sent[0], { v: 1, type: 'hello', id: sent[0].id });
   const first = callNative(native, 'selectInstance', ['one']);
   const second = callNative(native, 'snapshot');
   assert.deepEqual(sent[1], { type: 'call', session: 's1', id: 1, method: 'selectInstance', args: ['one'] });
@@ -32,6 +32,16 @@ test('the page introduces itself and calls carry the session and an increasing i
   send({ type: 'result', session: 's1', id: 1, value: { ok: true } });
   assert.deepEqual(await second, { instances: [] });
   assert.deepEqual(await first, { ok: true });
+});
+
+test('a retry waits for its own answer, not for the late answer to the first greeting', async () => {
+  const { host, sent, send } = fakeHost();
+  await assert.rejects(connectChannel({ chrome: { webview: host } }, 10), (error: BridgeError) => error.code === 'timeout');
+  const retry = connectChannel({ chrome: { webview: host } }, 200);
+  assert.notEqual(sent[0].id, sent[1].id);
+  for (const [index, session] of ['ended', 'current'].entries()) send({ v: 1, type: 'welcome', id: sent[index].id, session, methods: ['snapshot'], signals: [] });
+  void callNative(await retry, 'snapshot', [], 10).catch(() => {});
+  assert.equal(sent[2].session, 'current');
 });
 
 test('replies and events from another session are ignored', async () => {

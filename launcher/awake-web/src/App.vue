@@ -22,7 +22,7 @@ import SkinsPage from './pages/SkinsPage.vue';
 
 type Page = 'library' | 'instance' | 'discover' | 'skins' | 'settings';
 
-const { state, status, totalPlaytime, busy, failure, reducedMotion, systemMotion, t, connect, select, launch, action, preference, searchPacks, packVersions, minecraftVersions, browseArchive, localInstances, instanceDetails, instanceCommand, editorChange, editorRequest, accountsRequest, javaService, modService, skinService, coverService, gpuService, gpuChoice, continueGpuLaunch, updateService, packService, packChoice, decidePackUpdate, packConfirmation, confirmPackUpdate } = useLauncher();
+const { state, status, totalPlaytime, busy, failure, showFailure, reducedMotion, systemMotion, t, connect, select, launch, action, preference, searchPacks, packVersions, minecraftVersions, browseArchive, localInstances, instanceDetails, instanceCommand, editorChange, editorRequest, accountsRequest, javaService, modService, skinService, coverService, gpuService, gpuChoice, continueGpuLaunch, updateService, packService, packChoice, decidePackUpdate, packConfirmation, confirmPackUpdate } = useLauncher();
 
 const page = ref<Page>('library');
 const visited = ref(new Set<Page>());
@@ -71,11 +71,14 @@ function openInstance(id: string, section = 'overview') {
     if (state.value.selectedId !== id) void select(id);
   });
 }
-function openSkins(id = activeAccount.value?.id ?? '') {
+/** The chosen account, or the active one when none was chosen or the chosen one is gone. */
+const skinAccount = computed(() => state.value.accounts.some(account => account.id === skinAccountId.value) ? skinAccountId.value : activeAccount.value?.id ?? '');
+function openSkins(id = '') {
   showAccounts.value = false;
   skinAccountId.value = id;
   go('skins');
 }
+function skinFailed(error: unknown, id: string) { showFailure(error, async () => { failure.value = null; openSkins(id); }); }
 function openAccounts() { menu.value = null; createTab.value = undefined; showUpdates.value = false; showAccounts.value = true; }
 // The page belongs to an instance that is gone, for example after it was deleted.
 watch(openedInstance, instance => {
@@ -205,7 +208,7 @@ onUnmounted(() => { window.removeEventListener('keydown', keydown); clearTimeout
             <DiscoverPage :groups="groups" :enabled="enabled" :locale="state.locale" :search-packs="searchPacks" :pack-versions="packVersions" :t="t" @install="payload => action('installPack', JSON.stringify(payload))" />
           </div>
           <div v-if="page === 'skins'" class="page-scroll">
-            <SkinsPage :accounts="state.accounts" :account-id="skinAccountId" :service="skinService" :t="t" @account="id => skinAccountId = id" @accounts="openAccounts" />
+            <SkinsPage :accounts="state.accounts" :account-id="skinAccount" :service="skinService" :report="skinFailed" :t="t" @account="id => skinAccountId = id" @accounts="openAccounts" />
           </div>
           <div v-if="page === 'settings'" class="page-scroll">
             <SettingsPage v-model:tab="settingsTab" :settings="state.launcherSettings" :updates="state.updates" :busy="busy" :enabled="enabled" :total-memory-mb="state.totalMemoryMb" :compact="state.compact" :reduced-motion="state.reducedMotion" :system-motion="systemMotion" :locale="state.locale" :gpu-service="gpuService" :java-service="javaService" :t="t" @update-pref="preference" @action="name => action(name)" @download-update="updateService.openDownload" @automatic-updates="updateService.setAutomatic" />

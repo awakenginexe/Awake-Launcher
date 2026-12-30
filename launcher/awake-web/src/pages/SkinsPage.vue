@@ -10,7 +10,7 @@ import Icon from '../components/Icon.vue';
 import SkinPreview from '../components/SkinPreview.vue';
 import ThemedSelect from '../components/ThemedSelect.vue';
 
-const props = defineProps<{ accounts: AccountItem[]; accountId: string; service: SkinService; t: (key: MessageKey) => string }>();
+const props = defineProps<{ accounts: AccountItem[]; accountId: string; service: SkinService; report: (error: unknown, accountId: string) => void; t: (key: MessageKey) => string }>();
 const emit = defineEmits<{ (event: 'account', id: string): void; (event: 'accounts'): void }>();
 const state = shallowRef<SkinState | null>(null), selected = shallowRef<SkinEntry | null>(null);
 const variant = ref<SkinVariant>('CLASSIC'), capeId = ref(''), username = ref('');
@@ -91,7 +91,11 @@ async function run(command: string) {
     } else accept(result, id, command === 'browse' || command === 'lookup');
     if (command === 'apply' || command === 'reset') message.value = props.t('skinSaved');
     await loadCapeTextures(generation, id);
-  } catch (error) { if (generation === revision) failure.value = error instanceof Error ? error.message : String(error); }
+  } catch (error) {
+    if (generation === revision) failure.value = error instanceof Error ? error.message : String(error);
+    // The player has left this page or account, so the launcher tells them that the change did not happen.
+    else props.report(error, id);
+  }
   finally { if (generation === revision) busy.value = false; }
 }
 watch(() => props.accountId, () => { if (props.accountId) void load(); }, { immediate: true });

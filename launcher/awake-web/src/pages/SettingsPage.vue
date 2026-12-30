@@ -36,7 +36,12 @@ const folders: { action: Action; label: MessageKey }[] = [
   { action: 'openSkinsFolder', label: 'skinsFolder' }, { action: 'openJavaFolder', label: 'javaFolder' }, { action: 'openLogsFolder', label: 'logsFolder' },
 ];
 const title = computed(() => props.t(tabs.find(item => item.id === props.tab)?.label ?? 'general'));
-const checked = (event: Event) => (event.target as HTMLInputElement).checked;
+/** The box goes back at once and follows the saved setting, so it never shows a change that was refused. */
+function checked(event: Event) {
+  const box = event.target as HTMLInputElement, value = box.checked;
+  box.checked = !value;
+  return value;
+}
 const number = (event: Event) => Number((event.target as HTMLInputElement).value);
 /** Java and graphics ask the native side for data; once opened they stay so that switching back shows no loading state. */
 const opened = ref(new Set<string>());

@@ -11,8 +11,8 @@ class Bridge;
 
 // Versioned JSON messages between the bundled page and Bridge, for engines without QWebChannel.
 //
-//   page    {v, type: "hello"}                       starts a session; an older page's session ends here
-//   native  {v, type: "welcome", session, methods, signals}
+//   page    {v, type: "hello", id}                   starts a session; an older page's session ends here
+//   native  {v, type: "welcome", id, session, methods, signals}    id repeats the greeting that is answered
 //   page    {type: "call", session, id, method, args}    ids only ever increase within a session
 //   native  {type: "result", session, id, value} or {type: "error", session, id, code}
 //   native  {type: "event", session, name, args}
@@ -22,7 +22,8 @@ class Transport final : public QObject {
     Q_OBJECT
 public:
     static constexpr int version = 1;
-    static constexpr qsizetype maxMessageSize = 1024 * 1024;
+    // Instance notes may have 1 MiB of characters, and JSON writes some characters as six.
+    static constexpr qsizetype maxMessageSize = 8 * 1024 * 1024;
     using Post = std::function<void(const QString& json)>;
     Transport(Bridge* bridge, Post post, QObject* parent = nullptr);
     // The caller has already checked that the message came from the bundled page.
@@ -30,7 +31,7 @@ public:
     // A suspended page cannot receive anything, so messages wait here until it resumes.
     void setPaused(bool paused);
 private:
-    void hello();
+    void hello(double id);
     void call(const QJsonObject& message);
     void reply(double id, const QString& type, const QString& key, const QJsonValue& value);
     void event(const QString& name, const QVariantList& args, const QString& latestKey = {});

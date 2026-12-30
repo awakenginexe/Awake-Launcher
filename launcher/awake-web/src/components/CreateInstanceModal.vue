@@ -106,7 +106,7 @@ function submit() {
 watch(tab, value => {
   error.value = '';
   if (value === 'custom' && !versions.value.length) void loadVersions();
-  if (value === 'local' && !entries.value.length && source.value !== 'custom') void scan(false);
+  if (value === 'local' && !entries.value.length && source.value !== 'custom' && !scanning.value) void scan(false);
 }, { immediate: true });
 watch(source, value => {
   ++scanRevision; scanning.value = false;
@@ -128,7 +128,7 @@ onScopeDispose(() => { ++versionRevision; ++scanRevision; });
           </div>
           <div class="field-label"><span id="version-label">{{ t('versionLabel') }}</span>
             <div class="version-tools">
-              <label class="search-field"><span class="visually-hidden">{{ t('searchVersions') }}</span><Icon name="search" :size="16" /><input v-model="versionQuery" class="field version-search" type="search" :placeholder="t('searchVersions')" autocomplete="off" /></label>
+              <label class="search-field"><span class="visually-hidden">{{ t('searchVersions') }}</span><Icon name="search" :size="16" /><input v-model="versionQuery" class="field version-search" type="search" @keydown.enter.prevent :placeholder="t('searchVersions')" autocomplete="off" /></label>
               <label class="check"><input v-model="releases" type="checkbox" />{{ t('releases') }}</label>
               <label class="check"><input v-model="snapshots" type="checkbox" />{{ t('snapshots') }}</label>
               <button type="button" class="icon-button" :disabled="versionsLoading" :aria-label="t('refresh')" :title="t('refresh')" @click="loadVersions"><Icon name="refresh" :size="16" /></button>
@@ -148,7 +148,7 @@ onScopeDispose(() => { ++versionRevision; ++scanRevision; });
         <template v-else>
           <p class="secondary">{{ t('localImportExplanation') }}</p>
           <div class="local-tools">
-            <div class="field-label"><label for="local-source">{{ t('localSource') }}</label><ThemedSelect id="local-source" v-model="source" :label="t('localSource')" :options="sources" /></div>
+            <div class="field-label"><label for="local-source">{{ t('localSource') }}</label><ThemedSelect id="local-source" v-model="source" :label="t('localSource')" :options="sources" :disabled="scanning" /></div>
             <button id="browse-local-folder" type="button" class="button" :disabled="scanning" @click="scan(true)"><Icon name="folder" :size="16" />{{ t('localBrowseFolder') }}</button>
             <button type="button" class="icon-button" :disabled="scanning || source === 'custom'" :aria-label="t('localDetect')" :title="t('localDetect')" @click="scan(false)"><Icon name="refresh" :size="16" /></button>
           </div>

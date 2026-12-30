@@ -71,7 +71,7 @@ void Transport::receive(const QString& json)
     const auto message = QJsonDocument::fromJson(json.toUtf8()).object();
     const auto type = message.value("type").toString();
     if (type == "hello") {
-        if (message.value("v").toInt() == version) hello();
+        if (message.value("v").toInt() == version) hello(message.value("id").toDouble());
         else m_post(QJsonDocument(QJsonObject{{"v", version}, {"type", "error"}, {"code", "version"}}).toJson(QJsonDocument::Compact));
     } else if (type == "call" && !m_session.isEmpty() && message.value("session").toString() == m_session) {
         call(message);
@@ -80,12 +80,12 @@ void Transport::receive(const QString& json)
     }
 }
 
-void Transport::hello()
+void Transport::hello(double id)
 {
     m_session = QUuid::createUuid().toString(QUuid::Id128);
     m_lastId = 0;
     m_waiting.clear();
-    send({{"v", version}, {"type", "welcome"}, {"methods", names(QMetaMethod::Method)}, {"signals", names(QMetaMethod::Signal)}});
+    send({{"v", version}, {"type", "welcome"}, {"id", id}, {"methods", names(QMetaMethod::Method)}, {"signals", names(QMetaMethod::Signal)}});
 }
 
 void Transport::call(const QJsonObject& message)

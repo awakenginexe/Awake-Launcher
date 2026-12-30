@@ -669,6 +669,9 @@ check('a running deletion is announced and blocks other work', { query: 'count=3
 check('an instance is created, or imported from an archive', { query: 'count=2' }, async page => {
   await page.locator('.library-create').click();
   await page.locator('.version-choice').first().waitFor();
+  await page.locator('.version-search').fill('1.2');
+  await page.keyboard.press('Enter');
+  assert.equal((await calls(page, 'createQuick')).length, 0, 'Enter in the version search creates nothing');
   await page.locator('.create-submit').click();
   const [name, payload] = await last(page);
   assert.equal(name, 'createQuick');
@@ -693,6 +696,15 @@ check('instances of other launchers are found, chosen and imported', { query: 'c
   await page.locator('.create-dialog [data-tab=local]').click();
   await page.locator('.local-instance').first().waitFor();
   assert.deepEqual(await last(page), ['localInstances', 'auto', false]);
+  // The native side runs one scan at a time, so another source has to wait.
+  await page.evaluate(() => { const { host } = window.__nativeTest; window.__scan = host.localInstances; host.localInstances = function (...args) { window.__finishScan = () => window.__scan.apply(this, args); }; });
+  await pick(page, 'local-source', 'prism');
+  await page.waitForFunction(() => window.__finishScan);
+  assert.equal(await page.locator('#local-source').isDisabled(), true);
+  await page.evaluate(() => { window.__nativeTest.host.localInstances = window.__scan; window.__finishScan(); });
+  await page.locator('.local-instance').first().waitFor();
+  await pick(page, 'local-source', 'auto');
+  await page.locator('.local-instance').first().waitFor();
   await page.locator('#local-source').focus();
   await page.keyboard.press('Tab');
   await focused(page, '#browse-local-folder');
@@ -806,6 +818,34 @@ check('global Java and memory settings are saved without moving the page', { que
   await page.locator('#max-memory').fill('12288');
   await page.locator('#max-memory').press('Tab');
   assert.deepEqual(await last(page), ['preference', 'maxMem', 12288]);
+});
+
+check('settings are saved while something runs, and a refused one is not shown as saved', { query: 'count=2' }, async page => {
+  await page.evaluate(() => { window.__nativeTest.host.launchInstance = (_, reply) => { window.__finishLaunch = () => reply({ ok: true }); }; });
+  await open(page);
+  await page.locator('#play').click();
+  await page.waitForFunction(() => window.__finishLaunch);
+  const saved = () => page.evaluate(() => window.__nativeTest.state.launcherSettings);
+  await settings(page, 'general');
+  await page.locator('#close-on-launch').check();
+  assert.equal((await saved()).closeOnLaunch, true);
+  await settings(page, 'window');
+  await page.locator('.window-sizes button').nth(3).click();
+  await page.locator('.window-sizes button').nth(3).and(page.locator('[aria-pressed=true]')).waitFor();
+  assert.deepEqual([(await saved()).gameWidth, (await saved()).gameHeight], [1920, 1080]);
+  await page.evaluate(() => {
+    window.__finishLaunch();
+    const { host } = window.__nativeTest;
+    window.__setPreference = host.setPreference;
+    host.setPreference = (key, value, reply) => reply({ ok: false, error: 'Refused by the fixture' });
+  });
+  await page.locator('#maximize-game').click();
+  await page.locator('.operation-error').filter({ hasText: 'Refused by the fixture' }).waitFor();
+  assert.equal(await page.locator('#maximize-game').isChecked(), false);
+  await page.evaluate(() => { window.__nativeTest.host.setPreference = window.__setPreference; });
+  await page.locator('.retry-error').click();
+  await gone(page, '.operation-error');
+  assert.equal(await page.locator('#maximize-game').isChecked(), true);
 });
 
 check('every settings page works and reads the hardware once', { query: 'count=2' }, async page => {
@@ -976,6 +1016,25 @@ check('a skin is previewed, saved, applied and reset', { query: 'count=2', expec
   assert.equal(await name.textContent(), 'Saved Minecraft default');
   assert.equal(await page.locator('.skin-cape-choice').nth(1).getAttribute('aria-pressed'), 'true');
   assert.equal(await apply.isDisabled(), true);
+});
+
+check('skins follow the first account, and a change that fails after leaving is reported', { query: 'count=2', expected: noAwakeScheme }, async page => {
+  await go(page, 'skins');
+  await page.locator('.skins-page .empty-state').waitFor();
+  await page.evaluate(installSkins);
+  await page.waitForFunction(() => document.querySelector('.skin-canvas')?.dataset.layers);
+  await page.evaluate(() => {
+    const { host } = window.__nativeTest;
+    host.skinCommand = (request, _, command, payload, reply) => { reply({ ok: true }); window.__failSkin = () => host.catalogFinished.emit(request, { ok: false, error: 'Fixture upload failed' }); };
+  });
+  await page.locator('.skin-model-options button').first().click();
+  await page.locator('.skin-apply').click();
+  await page.waitForFunction(() => window.__failSkin);
+  await go(page, 'library');
+  await page.evaluate(() => window.__failSkin());
+  await page.locator('.operation-error').filter({ hasText: 'Fixture upload failed' }).waitFor();
+  await page.locator('.retry-error').click();
+  await page.locator('.skins-page').waitFor();
 });
 
 check('without the native side the page says so', { query: 'disconnected', status: 'error' }, async page => {

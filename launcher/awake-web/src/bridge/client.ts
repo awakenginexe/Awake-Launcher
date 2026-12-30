@@ -68,6 +68,8 @@ function connectMessages(host: MessageHost, timeoutMs: number): Promise<NativeOb
   return new Promise((resolve, reject) => {
     const pending = new Map<number, (value: unknown) => void>();
     const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
+    // Tells the answer to this greeting from a late answer to an earlier one, whose session has already ended.
+    const greeting = Math.floor(Math.random() * 2 ** 32);
     let session = '';
     let lastId = 0;
     const timer = setTimeout(() => reject(new BridgeError('timeout', 'The launcher did not answer the page')), timeoutMs);
@@ -99,7 +101,7 @@ function connectMessages(host: MessageHost, timeoutMs: number): Promise<NativeOb
     host.addEventListener('message', ({ data }) => {
       if (!data || typeof data !== 'object') return;
       const message = data as Record<string, unknown>;
-      if (message.type === 'welcome' && !session && message.v === protocolVersion) welcome(message);
+      if (message.type === 'welcome' && !session && message.id === greeting && message.v === protocolVersion) welcome(message);
       else if (message.type === 'error' && !session) {
         clearTimeout(timer);
         reject(new BridgeError('protocol', `The launcher refused the page: ${String(message.code)}`));
@@ -108,7 +110,7 @@ function connectMessages(host: MessageHost, timeoutMs: number): Promise<NativeOb
       else if (message.type === 'error') settle(message.id, new BridgeError('protocol', `The launcher rejected the request: ${String(message.code)}`));
       else if (message.type === 'event') for (const listener of [...listeners.get(String(message.name)) ?? []]) listener(...message.args as unknown[]);
     });
-    host.postMessage({ v: protocolVersion, type: 'hello' });
+    host.postMessage({ v: protocolVersion, type: 'hello', id: greeting });
   });
 }
 

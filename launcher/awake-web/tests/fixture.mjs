@@ -80,7 +80,7 @@ function installNative() {
       window.__nativeTest.calls.push(['preference', key, value]);
       if (key === 'pin') state.instances.find(i => i.id === value.id).pinned = value.pinned;
       else if (key === 'language') state.locale = value;
-      else if (key === 'maxMem' || key === 'minMem' || key === 'jvmArgs' || key === 'jvmPreset') state.launcherSettings[key] = value;
+      else if (['maxMem','minMem','jvmArgs','jvmPreset','gameWidth','gameHeight','maximizeGame','closeOnLaunch'].includes(key)) state.launcherSettings[key] = value;
       else state[key] = value;
       this.stateChanged.emit(structuredClone(state)); cb({ok:true});
     },

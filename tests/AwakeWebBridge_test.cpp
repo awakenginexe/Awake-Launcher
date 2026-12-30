@@ -444,7 +444,8 @@ version="fixture-version"
         emit bridge.modalChanged(true);
         QVERIFY(sent.isEmpty());
         QCOMPARE(receive({{"v", 99}, {"type", "hello"}}).value("code").toString(), QString("version"));
-        const auto welcome = receive({{"v", Transport::version}, {"type", "hello"}});
+        const auto welcome = receive({{"v", Transport::version}, {"type", "hello"}, {"id", 4294967295.0}});
+        QCOMPARE(welcome.value("id").toDouble(), 4294967295.0);
         const auto session = welcome.value("session").toString();
         QCOMPARE(session.size(), 32);
         QVERIFY(welcome.value("methods").toArray().contains("snapshot"));
