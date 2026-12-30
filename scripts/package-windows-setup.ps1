@@ -9,7 +9,7 @@ if ($Version -notmatch '^(?<numeric>\d+\.\d+\.\d+)(?:-(?:alpha|beta|rc)\.\d+)?$'
 $numericVersion = "$($Matches.numeric).0"
 $packageRoot = (Resolve-Path -LiteralPath $PackageDir).Path
 if (Test-Path -LiteralPath (Join-Path $packageRoot 'portable.txt')) { throw 'Setup payload must not contain portable.txt.' }
-foreach ($required in @('awakelauncher.exe','QtWebEngineProcess.exe','Qt6WebEngineCore.dll','resources/icudtl.dat','resources/qtwebengine_resources.pak','translations/qtwebengine_locales/en-US.pak')) {
+foreach ($required in @('awakelauncher.exe','Qt6Widgets.dll','platforms/qwindows.dll')) {
     if (!(Test-Path -LiteralPath (Join-Path $packageRoot $required))) { throw "Setup payload is missing $required" }
 }
 $outputRoot = [IO.Path]::GetFullPath($OutputDir)

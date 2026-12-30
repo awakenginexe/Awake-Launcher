@@ -69,11 +69,12 @@ Native helper build instructions: native-core/CMakeLists.txt and docs/modpack-ma
 The helper-source ZIP contains the exact tracked source at that commit, including pinned submodules.
 
 Qt 6.11.2 is dynamically linked; compatible modified Qt DLLs can be substituted.
-Complete Qt/Chromium preferred source, copyright and third-party notices:
+Complete Qt preferred source, copyright and third-party notices:
 https://download.qt.io/official_releases/qt/6.11/6.11.2/single/qt-everywhere-src-6.11.2.tar.xz
-https://doc.qt.io/qt-6.11/qtwebengine-licensing.html
 https://doc.qt.io/qt-6.11/licenses-used-in-qt.html
 Qt source is available without additional charge; archive URL verified during release preparation.
+The interface runs in the Microsoft Edge WebView2 Runtime, which is part of Windows 11 and is not bundled.
+Its statically linked loader is under the BSD licence in vcpkg/webview2/copyright.
 See packaged LICENSE, COPYING.md, LGPL texts, web/font/translation notices and vcpkg copyright files.
 Microsoft application-local runtime DLLs are the licensed release redistributables, not development DLLs.
 "@

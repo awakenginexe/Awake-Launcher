@@ -16,7 +16,7 @@ try {
     if ($LASTEXITCODE) { throw 'Probe compilation failed.' }
     $source = Get-Content "$repo/program_info/awake_install.nsi" -Raw
     $source = $source.Replace('Software\AwakeLauncher', "Software\$id").Replace('Uninstall\AwakeLauncher', "Uninstall\$id").Replace('Awake Launcher.lnk', "$id.lnk")
-    Copy-Item "$repo/program_info/awake_install_languages.nsh", "$repo/program_info/awakelauncher.ico" $root
+    Copy-Item "$repo/program_info/awake_install_languages.nsh", "$repo/program_info/awake_install_retired.nsh", "$repo/program_info/awakelauncher.ico" $root
     [IO.File]::WriteAllText("$root\installer.nsi", $source, [Text.UTF8Encoding]::new($false))
     'Delete "$INSTDIR\awakelauncher.exe"' | Set-Content "$root\delete.nsh"
     & $Makensis /WX /V2 /DAWAKE_VERSION=2.0.1 "/DAWAKE_PACKAGE=$payload" "/DAWAKE_OUTPUT=$root\handoff.exe" "/DAWAKE_ICON=$root\awakelauncher.ico" "/DAWAKE_DELETE_MANIFEST=$root\delete.nsh" "$root\installer.nsi"

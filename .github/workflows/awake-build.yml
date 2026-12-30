@@ -132,7 +132,7 @@ jobs:
           # Qt archives share one output tree; parallel extraction races on Windows.
           $qtConfig = Join-Path $env:RUNNER_TEMP 'aqt.ini'
           @('[aqt]', 'concurrency = 1') | Set-Content $qtConfig -Encoding ascii
-          python -m aqt -c "$qtConfig" install-qt windows desktop 6.11.2 win64_msvc2022_64 --external "$env:ProgramFiles/7-Zip/7z.exe" -O "$env:RUNNER_TEMP/Qt" -m qtnetworkauth qtimageformats qtwebengine qtwebchannel qtpositioning qttasktree
+          python -m aqt -c "$qtConfig" install-qt windows desktop 6.11.2 win64_msvc2022_64 --external "$env:ProgramFiles/7-Zip/7z.exe" -O "$env:RUNNER_TEMP/Qt" -m qtnetworkauth qtimageformats
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "CMAKE_PREFIX_PATH=$env:RUNNER_TEMP/Qt/6.11.2/msvc2022_64" >> $env:GITHUB_ENV
           "$env:RUNNER_TEMP/Qt/6.11.2/msvc2022_64/bin" >> $env:GITHUB_PATH
@@ -217,17 +217,13 @@ jobs:
           $crt = Join-Path $env:VCToolsRedistDir 'x64/Microsoft.VC143.CRT'
           if (!(Test-Path $crt)) { throw 'Microsoft C++ runtime files were not found.' }
           Copy-Item "$crt/*.dll" install/
-          # NMEA/GPS is unused; Qt's optional plugin otherwise needs an uninstalled SerialPort module.
-          Remove-Item -LiteralPath install/position/qtposition_nmea.dll -ErrorAction SilentlyContinue
           Copy-Item docs/modpack-manager/shared-workspaces.md install/SHARED-WORKSPACES.md
           foreach ($required in @(
-            'awakelauncher.exe', 'awakelauncher_filelink.exe', 'QtWebEngineProcess.exe', 'Qt6WebEngineCore.dll',
-            'resources/icudtl.dat', 'resources/qtwebengine_resources.pak',
-            'translations/qtwebengine_locales/en-US.pak', 'translations/qtwebengine_locales/th.pak',
-            'translations/qtwebengine_locales/zh-CN.pak', 'translations/qtwebengine_locales/zh-TW.pak'
+            'awakelauncher.exe', 'awakelauncher_filelink.exe', 'Qt6Widgets.dll', 'platforms/qwindows.dll'
           )) {
             if (!(Test-Path "install/$required")) { throw "Package is missing $required" }
           }
+          if (Test-Path install/Qt6WebEngineCore.dll) { throw 'The Windows package must use WebView2, not Qt WebEngine.' }
           New-Item -ItemType Directory -Path dist | Out-Null
           $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
           if (!(Test-Path $nsis)) {

@@ -230,6 +230,7 @@ Section "Awake Launcher"
     MessageBox MB_OK|MB_ICONSTOP "$(AwakePortableFolder)"
     Abort
   SetOutPath "$INSTDIR"
+  !include "awake_install_retired.nsh"
   File /r "${AWAKE_PACKAGE}\*.*"
   ${If} $AwakeDataMode == ""
     Call AwakeLoadDataLocation

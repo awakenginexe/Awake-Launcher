@@ -33,6 +33,10 @@ try {
     if ($uninstall -ne ('"' + (Join-Path $target 'uninstall.exe') + '"')) { throw 'The uninstall command is incorrectly quoted.' }
     $sentinel = Join-Path $target 'user-preservation.txt'
     'preserve this user file' | Set-Content -LiteralPath $sentinel
+    # What an update from 3.5.0 finds: retired browser files, and a player's own file next to them.
+    $retired = @('Qt6WebEngineCore.dll', 'QtWebEngineProcess.exe', 'resources/icudtl.dat', 'qmltooling/qmldbg_tcp.dll') | ForEach-Object { Join-Path $target $_ }
+    $neighbour = Join-Path $target 'resources/mine.txt'
+    foreach ($file in $retired + $neighbour) { New-Item -ItemType File -Path $file -Force | Out-Null }
     $location = Join-Path $target 'data-location.txt'
     if ((Get-Content -LiteralPath $location -Encoding Unicode)[0] -ne 'normal') { throw 'Setup did not default to Normal data storage.' }
     foreach ($language in @(1033, 1054, 2052, 1028)) {
@@ -41,6 +45,9 @@ try {
         if ((Get-ItemProperty 'HKCU:/Software/AwakeLauncher').InstallerLanguage -ne "$language") { throw "Update changed installer language $language." }
         if (!(Test-Path -LiteralPath $desktopShortcut)) { throw 'Update lost the selected Desktop shortcut.' }
     }
+    foreach ($file in $retired) { if (Test-Path -LiteralPath $file) { throw "Update left a retired file: $file" } }
+    if (Test-Path -LiteralPath (Join-Path $target 'qmltooling')) { throw 'Update left an empty retired folder.' }
+    if (!(Test-Path -LiteralPath $neighbour)) { throw 'Update removed a file it did not install.' }
     Run-Setup -Options '/DESKTOP=0'
     if (Test-Path -LiteralPath $desktopShortcut) { throw 'Setup ignored the deselected Desktop shortcut.' }
     if ((Get-ItemProperty 'HKCU:/Software/AwakeLauncher').DesktopShortcut -ne 0) { throw 'Setup did not save the deselected Desktop shortcut preference.' }
@@ -64,7 +71,7 @@ try {
     if (Test-Path 'HKCU:/Software/AwakeLauncher') { throw 'Uninstall left the registration key.' }
     if (Test-Path -LiteralPath $shortcut) { throw 'Uninstall left the Start Menu shortcut.' }
     if (Test-Path -LiteralPath $desktopShortcut) { throw 'Uninstall left the Desktop shortcut.' }
-    Write-Output 'Setup installation, four persisted languages, Desktop shortcut choices, upgrade, quoted uninstall command, file hashes, and user-data preservation passed.'
+    Write-Output 'Setup installation, four persisted languages, Desktop shortcut choices, upgrade, removal of retired files, quoted uninstall command, file hashes, and user-data preservation passed.'
 } finally {
     if (Test-Path -LiteralPath (Join-Path $target 'uninstall.exe')) {
         Start-Process -FilePath (Join-Path $target 'uninstall.exe') -ArgumentList "/S _?=$target" -Wait -WindowStyle Hidden
