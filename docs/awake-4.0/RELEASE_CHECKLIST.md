@@ -9,13 +9,13 @@ Nothing here has been done yet. The branch `feature/awake-launcher-4.0` is local
 - [ ] On the copy: sign in with Microsoft, start a game, install a pack from CurseForge and one from Modrinth, change a skin.
 - [ ] Start it on a display with 150 % or 200 % scaling, and move the window between two displays with different scaling.
 - [ ] Start it on a clean Windows 10 or 11 account without developer tools.
-- [ ] Push the branch and let the `awake-build.yml` workflow build both packages. It runs `scripts/test-windows-setup.ps1`, which needs a clean account.
+- [ ] Push the branch under the name `release/4.0.0`. Only branches with such a name start the `awake-build.yml` workflow, which builds both packages without publishing them. It also runs `scripts/test-windows-setup.ps1`, which needs a clean account.
 - [ ] Install the workflow's setup over 3.5.0 on a computer whose data is backed up.
 - [ ] Check the release notes in [docs/releases/v4.0.0.md](../releases/v4.0.0.md).
 
 ## Publishing
 
-- [ ] Merge to `main`, tag `v4.0.0`, and publish the setup, the portable archive, their checksums and the source archive.
+- [ ] Merge to `main` and push the tag `v4.0.0`. The workflow then publishes the setup, the portable archive, their checksums and the source text by itself, so push the tag last.
 - [ ] Update one computer from 3.5.0 through the launcher's own updater.
 
 ## If something is wrong after publishing
