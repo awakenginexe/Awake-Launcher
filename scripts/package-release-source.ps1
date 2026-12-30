@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$Commit,
     [Parameter(Mandatory)][string]$PackageDir,
-    [Parameter(Mandatory)][string]$OutputDir
+    [Parameter(Mandatory)][string]$OutputDir,
+    [string]$BuildDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build')
 )
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
@@ -46,7 +47,7 @@ Write-SourceArchive $helper 'Awake-Native-Core-3127db450-Source.zip' 'Awake-Nati
 $notices=Join-Path $package 'licenses'
 New-Item -ItemType Directory -Path $notices -Force | Out-Null
 Copy-Item (Join-Path $repo 'program_info/licenses/LGPL-3.0.txt'), (Join-Path $repo 'program_info/licenses/LGPL-2.1.txt') $notices  # kept in the repo: gnu.org often times out from CI runners
-foreach($port in Get-ChildItem -LiteralPath (Join-Path $repo 'build/vcpkg_installed/x64-windows/share') -Directory) {
+foreach($port in Get-ChildItem -LiteralPath (Join-Path $BuildDir 'vcpkg_installed/x64-windows/share') -Directory) {
     $copyright=Join-Path $port.FullName 'copyright'
     if(Test-Path -LiteralPath $copyright) {
         $target=Join-Path $notices ('vcpkg/'+$port.Name)
