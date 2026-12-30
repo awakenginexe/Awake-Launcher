@@ -917,7 +917,7 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
             return false;
         }
 
-        const int border = 8;
+        const int border = qRound(8 * devicePixelRatioF());
         RECT winrect;
         GetWindowRect(msg->hwnd, &winrect);
 

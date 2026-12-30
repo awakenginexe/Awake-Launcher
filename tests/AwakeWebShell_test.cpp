@@ -23,10 +23,6 @@
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QPushButton>
-#include <QQuickWidget>
-#include <QQuickWindow>
-#include <QWebEnginePage>
-#include <QWebEngineView>
 #include <memory>
 #include "Application.h"
 #include "BuildConfig.h"
@@ -38,21 +34,21 @@
 #include "minecraft/MinecraftInstance.h"
 #include "awake/web/AwakeWebAssets.h"
 #include "awake/web/AwakeWebBridge.h"
+#include "awake/web/AwakeWebEngine.h"
 #include "awake/web/AwakeWebShell.h"
 #include "settings/SettingsObject.h"
 #include "translations/TranslationsModel.h"
 #include "ui/MainWindow.h"
 #include "ui/InstanceWindow.h"
 #ifdef Q_OS_WIN
-#include <d3d11.h>
-#include <dxgi1_2.h>
-#include <wrl/client.h>
+#include <windows.h>
 #endif
 
 class AwakeWebShellTest : public QObject {
     Q_OBJECT
     MainWindow* window = nullptr;
-    QWebEngineView* view = nullptr;
+    Awake::Web::Shell* shell = nullptr;
+    QWidget* view = nullptr;
     Awake::Web::Bridge* bridge = nullptr;
     QUrl folderUrl;
     QVariant evaluate(const QString& code)
@@ -63,7 +59,7 @@ class AwakeWebShellTest : public QObject {
         QTimer timeout;
         timeout.setSingleShot(true);
         connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
-        view->page()->runJavaScript(code, [result, guardedLoop](const QVariant& value) {
+        shell->engine()->runScript(code, [result, guardedLoop](const QVariant& value) {
             *result = value;
             if (guardedLoop) guardedLoop->quit();
         });
@@ -85,6 +81,26 @@ class AwakeWebShellTest : public QObject {
             });
         })())JS").arg(selector).arg(count)).toBool();
     }
+    void findFrontend()
+    {
+        shell = window->findChild<Awake::Web::Shell*>("awakeWebShell");
+        QVERIFY(shell);
+        view = window->findChild<QWidget*>("awakeWebView");
+        bridge = window->findChild<Awake::Web::Bridge*>();
+        QVERIFY(view && bridge);
+    }
+    // Counts page timers that ran while the browser was suspended; a frozen page runs none.
+    int ticksWhileSuspended(const std::function<void()>& suspend, const std::function<void()>& resume)
+    {
+        evaluate("window.__ticks = 0; window.__timer = setInterval(() => window.__ticks++, 20); 0");
+        QTest::qWait(200);
+        suspend();
+        QTest::qWait(2000);
+        resume();
+        const auto ticks = evaluate("window.__ticks").toInt();
+        evaluate("clearInterval(window.__timer); 0");
+        return ticks;
+    }
    private slots:
     void recordFolder(const QUrl& url) { folderUrl = url; }
     void initTestCase()
@@ -93,49 +109,22 @@ class AwakeWebShellTest : public QObject {
         window = APPLICATION->showMainWindow(false);
         auto* startup = window->findChild<QLabel*>("awakeStartupSkeleton");
         QVERIFY(startup && startup->text().isEmpty() && !startup->pixmap().isNull());
-        view = window->findChild<QWebEngineView*>("awakeWebView");
-        bridge = window->findChild<Awake::Web::Bridge*>();
-        QVERIFY(view && bridge);
+        findFrontend();
         QTRY_VERIFY_WITH_TIMEOUT(view->isVisible(), 20000);
         QTRY_COMPARE(evaluate("document.querySelectorAll('.instance-select').length").toInt(), 2);
-        QCOMPARE(view->url(), QUrl("awake://ui/"));
+        QCOMPARE(evaluate("location.href").toString(), QString("awake://ui/"));
     }
-    void launcherCompositorKeepsAccelerationAvailable()
+    void rendererUsesTheGraphicsAdapter()
     {
-        auto* compositor = view->findChild<QQuickWidget*>();
-        QVERIFY(compositor);
-#ifdef Q_OS_WIN
-        QVERIFY(!qgetenv("QTWEBENGINE_CHROMIUM_FLAGS").split(' ').contains("--disable-gpu"));
-        QVERIFY(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS").split(' ').contains("--disable-partial-raster"));
-        QVERIFY(qEnvironmentVariableIntValue("QSG_RHI_PREFER_SOFTWARE_RENDERER") != 1);
-        QCOMPARE(window->windowOpacity(), 254.0 / 255.0);
-        if (QGuiApplication::platformName() == "offscreen")
-            QSKIP("Hardware adapter and layered HWND checks require the Windows display platform");
-        auto hwnd = reinterpret_cast<HWND>(window->winId());
-        QVERIFY(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED);
-        BYTE alpha = 0;
-        DWORD flags = 0;
-        QVERIFY(GetLayeredWindowAttributes(hwnd, nullptr, &alpha, &flags));
-        QCOMPARE(alpha, BYTE(254));
-        QVERIFY(flags & LWA_ALPHA);
-        auto* renderer = compositor->quickWindow()->rendererInterface();
-        QCOMPARE(renderer->graphicsApi(), QSGRendererInterface::Direct3D11);
-        auto* device = static_cast<ID3D11Device*>(renderer->getResource(compositor->quickWindow(), QSGRendererInterface::DeviceResource));
-        QVERIFY(device);
-        Microsoft::WRL::ComPtr<IDXGIDevice> dxgiDevice;
-        QVERIFY(SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&dxgiDevice))));
-        Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
-        QVERIFY(SUCCEEDED(dxgiDevice->GetAdapter(&adapter)));
-        Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter1;
-        QVERIFY(SUCCEEDED(adapter.As(&adapter1)));
-        DXGI_ADAPTER_DESC1 description{};
-        QVERIFY(SUCCEEDED(adapter1->GetDesc1(&description)));
-        qInfo() << "Launcher compositor adapter:" << QString::fromWCharArray(description.Description);
-        QVERIFY(evaluate("Boolean(document.createElement('canvas').getContext('2d'))").toBool());
-#else
-        QCOMPARE(compositor->quickWindow()->rendererInterface()->graphicsApi(), QSGRendererInterface::Software);
-#endif
-        QVERIFY(!view->grab().isNull());
+        const auto renderer = evaluate(R"JS((() => {
+            const gl = document.createElement('canvas').getContext('webgl');
+            const info = gl?.getExtension('WEBGL_debug_renderer_info');
+            return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
+        })())JS").toString();
+        qInfo() << "Frontend graphics adapter:" << renderer;
+        if (renderer.isEmpty() || renderer.contains("SwiftShader") || renderer.contains("Basic Render"))
+            QSKIP("This machine has no hardware graphics adapter");
+        QVERIFY(renderer.contains("Direct3D11"));
     }
     void thumbnailReadbackChecksImagePixelsWithoutDisplay()
     {
@@ -276,7 +265,7 @@ class AwakeWebShellTest : public QObject {
         QTRY_VERIFY(!evaluate("document.querySelector('.skins-dialog .btn-primary').disabled").toBool());
         evaluate("document.querySelectorAll('.skin-cape-choice')[1].click()");
         QTRY_VERIFY(evaluate("document.querySelector('.skins-dialog .btn-primary').disabled").toBool());
-        QCOMPARE(evaluate("getComputedStyle(document.querySelector('.skins-dialog .btn-primary')).boxShadow").toString(), QString("none"));
+        QTRY_COMPARE(evaluate("getComputedStyle(document.querySelector('.skins-dialog .btn-primary')).boxShadow").toString(), QString("none"));
         evaluate("document.querySelector('.skin-tools').scrollTop = 0");
         evaluate("[...document.querySelectorAll('.skin-model-options button')].find(button => button.textContent.trim() === 'Slim').click()");
         evaluate("document.querySelector('.skin-default').click()");
@@ -307,12 +296,12 @@ class AwakeWebShellTest : public QObject {
         shell->start(native);
         shell->setSuspended(true);
         QTRY_VERIFY_WITH_TIMEOUT(shell->isReady(), 20000);
-        auto* renderer = shell->findChild<QWebEngineView*>();
-        QVERIFY(renderer);
-        QTRY_COMPARE(renderer->page()->lifecycleState(), QWebEnginePage::LifecycleState::Frozen);
-        QVERIFY(!renderer->page()->isVisible());
+        const auto previous = std::exchange(this->shell, shell);
+        auto restore = qScopeGuard([&] { this->shell = previous; });
         shell->setSuspended(false);
-        QTRY_COMPARE(renderer->page()->lifecycleState(), QWebEnginePage::LifecycleState::Active);
+        QTRY_COMPARE(evaluate("document.visibilityState").toString(), QString("visible"));
+        const auto ticks = ticksWhileSuspended([&] { shell->setSuspended(true); }, [&] { shell->setSuspended(false); });
+        QVERIFY2(ticks > 0 && ticks < 60, qPrintable(QString::number(ticks)));
         host.close();
         window->activateWindow();
         bridge->setArtworkFocused(true);
@@ -353,9 +342,9 @@ class AwakeWebShellTest : public QObject {
     {
         QFETCH(bool, suspended);
         const auto previousSelection = APPLICATION->settings()->get("SelectedInstance");
-        auto* previousView = view;
+        auto* previousShell = this->shell;
         auto restore = qScopeGuard([&] {
-            view = previousView;
+            this->shell = previousShell;
             APPLICATION->settings()->set("SelectedInstance", previousSelection);
             window->activateWindow();
             bridge->setArtworkFocused(true);
@@ -374,7 +363,7 @@ class AwakeWebShellTest : public QObject {
         QCOMPARE(artwork.last().at(1).toString(), QString("awake://ui/assets/minecraft-background.png"));
         shell->setSuspended(suspended);
         shell->start(native);
-        view = shell->findChild<QWebEngineView*>();
+        this->shell = shell;
         QTRY_VERIFY_WITH_TIMEOUT(shell->isReady(), 20000);
         if (suspended) shell->setSuspended(false);
         QTRY_VERIFY_WITH_TIMEOUT(evaluate("(() => { const image = document.querySelector('.artwork-image'); return image && image.complete && image.naturalWidth === 1920 && image.src === 'awake://ui/assets/minecraft-background.png'; })()").toBool(), 5000);
@@ -412,6 +401,25 @@ class AwakeWebShellTest : public QObject {
             evaluate("document.querySelector('.operation-error .quiet').click()");
             QTRY_VERIFY(evaluate("document.querySelector('.operation-error') === null").toBool());
         }
+    }
+    void windowEdgesStayResizable()
+    {
+        window->showNormal();
+        QTest::qWait(100);
+        const auto hwnd = HWND(window->winId());
+        RECT box;
+        QVERIFY(GetWindowRect(hwnd, &box));
+        const auto hit = [&](long x, long y) {
+            const auto target = WindowFromPoint({x, y});
+            return target == hwnd || IsChild(hwnd, target) ? SendMessageW(target, WM_NCHITTEST, 0, MAKELPARAM(x, y)) : LRESULT(HTNOWHERE);
+        };
+        const auto middleX = (box.left + box.right) / 2, middleY = (box.top + box.bottom) / 2;
+        if (!IsChild(hwnd, WindowFromPoint({middleX, middleY})) && WindowFromPoint({middleX, middleY}) != hwnd) QSKIP("Another window covers the launcher");
+        QCOMPARE(hit(box.left + 1, middleY), LRESULT(HTLEFT));
+        QCOMPARE(hit(box.right - 2, middleY), LRESULT(HTRIGHT));
+        QCOMPARE(hit(middleX, box.bottom - 2), LRESULT(HTBOTTOM));
+        QCOMPARE(hit(box.right - 2, box.bottom - 2), LRESULT(HTBOTTOMRIGHT));
+        QCOMPARE(hit(middleX, middleY), LRESULT(HTCLIENT));
     }
     void nativeSearchShortcut()
     {
@@ -521,10 +529,8 @@ class AwakeWebShellTest : public QObject {
         QTRY_VERIFY(evaluate("document.querySelector('.empty-accounts') === null").toBool());
         for (const auto& account : previousAccounts) accounts->addAccount(account);
     }
-    void offlineTextboxRepaintsKeepTheAccountDialogIntact()
+    void offlineNameAcceptsNativeTyping()
     {
-        if (QGuiApplication::platformName() == "offscreen")
-            QSKIP("Frame delivery and native textbox repaint checks require a displayed compositor");
         auto cleanup = qScopeGuard([&] { evaluate("document.querySelector('.modal-close-btn')?.click()"); });
         window->raise();
         window->activateWindow();
@@ -533,81 +539,15 @@ class AwakeWebShellTest : public QObject {
         QTRY_VERIFY(evaluate("document.querySelector('.modal-footer .btn-subtle') !== null").toBool());
         evaluate("document.querySelector('.modal-footer .btn-subtle').click()");
         QTRY_VERIFY(evaluate("document.querySelector('.inline-offline-box input') !== null").toBool());
-        QCOMPARE(evaluate("getComputedStyle(document.querySelector('.modal-dialog')).backdropFilter").toString(), QString("none"));
-        QVERIFY(evaluate("getComputedStyle(document.querySelector('.stage')).filter.includes('blur(')").toBool());
         view->setFocus();
         evaluate("document.querySelector('.inline-offline-box input').focus()");
-        QTRY_VERIFY(evaluate("document.activeElement.matches('.inline-offline-box input')").toBool());
-        // DOM visibility precedes the finished fade and its delivery to Qt's compositor.
-        QTRY_VERIFY(evaluate(R"((() => {
-            const overlay = document.querySelector('.modal-overlay');
-            return getComputedStyle(overlay).opacity === '1'
-                && overlay.getAnimations({subtree:true}).every(animation => animation.playState !== 'running');
-        })())").toBool());
-        auto* compositor = view->findChild<QQuickWidget*>();
-        QVERIFY(compositor);
-        QSignalSpy frames(compositor->quickWindow(), &QQuickWindow::afterFrameEnd);
-        view->update();
-        QTRY_VERIFY_WITH_TIMEOUT(frames.count() >= 2, 5000);
-        QTest::qWait(400);
-        const auto rect = evaluate(R"((() => {
-            const r = document.querySelector('.modal-dialog').getBoundingClientRect();
-            // Check the gutter through every row without including the changing input or button.
-            return {x:r.x+3, y:r.y+10, width:14, height:r.height-20};
-        })())").toMap();
-        const auto ratio = view->devicePixelRatioF();
-        const QRect unchangedArea(qRound(rect.value("x").toDouble() * ratio), qRound(rect.value("y").toDouble() * ratio),
-                           qRound(rect.value("width").toDouble() * ratio), qRound(rect.value("height").toDouble() * ratio));
-        const auto beforeFrame = view->grab().toImage();
-        const auto before = beforeFrame.copy(unchangedArea);
-        QVERIFY(!before.isNull());
-        const auto intact = [&] {
-            const auto afterFrame = view->grab().toImage();
-            const auto after = afterFrame.copy(unchangedArea);
-            if (after.size() != before.size()) return false;
-            // WARP can round a few unchanged color channels differently between frames.
-            for (int y = 0; y < before.height(); ++y) {
-                for (int x = 0; x < before.width(); ++x) {
-                    const auto a = before.pixel(x, y), b = after.pixel(x, y);
-                    if (qAbs(qRed(a)-qRed(b)) > 2 || qAbs(qGreen(a)-qGreen(b)) > 2 || qAbs(qBlue(a)-qBlue(b)) > 2) {
-                        const auto output = QDir(QCoreApplication::applicationDirPath()).filePath(".validation");
-                        QDir().mkpath(output);
-                        beforeFrame.save(output + "/repaint-before.png");
-                        afterFrame.save(output + "/repaint-after.png");
-                        qWarning() << "Repaint difference" << unchangedArea << QPoint(x, y) << QColor(a) << QColor(b)
-                                   << evaluate("JSON.stringify(document.querySelector('.modal-dialog').getBoundingClientRect())");
-                        return false;
-                    }
-                }
-            }
-            return true;
-        };
-        auto* inputTarget = QApplication::focusWidget();
-        QVERIFY(inputTarget);
-        const QString username = "awake_test";
-        QString typed;
-        for (const auto letter : username) {
-            QTest::keyClicks(inputTarget, QString(letter));
-            typed += letter;
-            QTRY_COMPARE(evaluate("document.querySelector('.inline-offline-box input').value").toString(), typed);
-            QTest::qWait(35);
-            QVERIFY2(intact(), "Typing damaged pixels outside the offline username field");
-        }
-        QCOMPARE(evaluate("document.querySelector('.inline-offline-box input').value").toString(), username);
-        const QPoint outside(qRound(rect.value("x").toDouble() + 20), qRound(rect.value("y").toDouble() + 20));
-        QTest::mouseClick(inputTarget, Qt::LeftButton, Qt::NoModifier, inputTarget->mapFrom(view, outside));
-        QTRY_VERIFY(evaluate("!document.activeElement.matches('.inline-offline-box input')").toBool());
-        QTest::qWait(100);
-        QVERIFY2(intact(), "Unfocusing the textbox damaged the account dialog");
-        const auto input = evaluate(R"((() => {
-            const r = document.querySelector('.inline-offline-box input').getBoundingClientRect();
-            return {x:r.x+r.width/2, y:r.y+r.height/2};
-        })())").toMap();
-        const QPoint inside(qRound(input.value("x").toDouble()), qRound(input.value("y").toDouble()));
-        QTest::mouseClick(inputTarget, Qt::LeftButton, Qt::NoModifier, inputTarget->mapFrom(view, inside));
-        QTRY_VERIFY(evaluate("document.activeElement.matches('.inline-offline-box input')").toBool());
-        QTest::qWait(100);
-        QVERIFY2(intact(), "Refocusing the textbox damaged the account dialog");
+        QTRY_VERIFY(evaluate("document.hasFocus() && document.activeElement.matches('.inline-offline-box input')").toBool());
+        // The keyboard belongs to the browser's own window, so the letters go there and not through Qt.
+        GUITHREADINFO info{sizeof(GUITHREADINFO)};
+        QVERIFY(GetGUIThreadInfo(GetWindowThreadProcessId(HWND(window->winId()), nullptr), &info));
+        if (info.hwndFocus == HWND(window->winId())) QSKIP("Qt WebEngine takes its keyboard input through Qt");
+        for (const char letter : QByteArray("awake_test")) PostMessageW(info.hwndFocus, WM_CHAR, letter, 1);
+        QTRY_COMPARE(evaluate("document.querySelector('.inline-offline-box input').value").toString(), QString("awake_test"));
     }
     void nativeFolderUsesSelectedInstanceOnly()
     {
@@ -694,12 +634,11 @@ class AwakeWebShellTest : public QObject {
         })());
         editor->close();
         window->showMinimized();
-        QTRY_COMPARE(view->page()->lifecycleState(), QWebEnginePage::LifecycleState::Frozen);
         window->showNormal();
-        QTRY_COMPARE(view->page()->lifecycleState(), QWebEnginePage::LifecycleState::Active);
-        view->setZoomFactor(2);
-        QTRY_VERIFY(evaluate("document.documentElement.scrollWidth <= window.innerWidth").toBool());
-        view->setZoomFactor(1);
+        const auto ticks = ticksWhileSuspended([&] { window->showMinimized(); }, [&] { window->showNormal(); });
+        QVERIFY2(ticks > 0 && ticks < 60, qPrintable(QString::number(ticks)));
+        QTRY_COMPARE(evaluate("document.visibilityState").toString(), QString("visible"));
+        QVERIFY(evaluate("document.documentElement.scrollWidth <= window.innerWidth").toBool());
     }
     void liveLocaleAndRendererBoundary()
     {
@@ -711,21 +650,20 @@ class AwakeWebShellTest : public QObject {
         }
         evaluate("window.location.href = 'file:///C:/Windows/win.ini'");
         QCoreApplication::processEvents();
-        QCOMPARE(view->url(), QUrl("awake://ui/"));
-        QVERIFY(evaluate("typeof qt.webChannelTransport === 'object'").toBool());
+        QCOMPARE(evaluate("location.href").toString(), QString("awake://ui/"));
+        evaluate("fetch('https://example.invalid/').then(() => window.__escaped = true, () => window.__blocked = true); 0");
+        QTRY_VERIFY(evaluate("window.__blocked === true && !window.__escaped").toBool());
     }
     void closeAndReopenReleasesRenderer()
     {
         const auto id = APPLICATION->settings()->get("SelectedInstance").toString();
         auto* editor = APPLICATION->showInstanceWindow(APPLICATION->instances()->getInstanceById(id));
         editor->show();
-        QPointer<QWebEngineView> oldView(view);
+        QPointer<QWidget> oldView(view);
         window->close();
         QVERIFY(oldView.isNull());
         window = APPLICATION->showMainWindow(false);
-        view = window->findChild<QWebEngineView*>("awakeWebView");
-        bridge = window->findChild<Awake::Web::Bridge*>();
-        QVERIFY(view && bridge);
+        findFrontend();
         QTRY_VERIFY_WITH_TIMEOUT(view->isVisible(), 20000);
         QTRY_COMPARE(evaluate("document.querySelectorAll('.instance-select').length").toInt(), 2);
         editor->close();

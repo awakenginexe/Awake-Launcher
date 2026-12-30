@@ -41,7 +41,7 @@
 #include "StartupTelemetryConfig.h"
 #include <QTimer>
 #ifdef AWAKE_WEB_ENABLED
-#include "awake/web/AwakeWebAssets.h"
+#include "awake/web/AwakeWebEngine.h"
 #endif
 
 #if defined Q_OS_WIN32

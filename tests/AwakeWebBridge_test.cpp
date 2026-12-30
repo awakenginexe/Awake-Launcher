@@ -16,6 +16,7 @@
 #include <QCloseEvent>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageBox>
@@ -51,6 +52,7 @@
 #include "awake/DataLocation.h"
 #include "awake/GpuSelection.h"
 #include "awake/web/AwakeWebBridge.h"
+#include "awake/web/AwakeWebTransport.h"
 #include "awake/web/AwakePackCatalog.h"
 #include "awake/web/AwakeModCatalog.h"
 #include "minecraft/mod/tasks/GetModDependenciesTask.h"
@@ -421,6 +423,75 @@ version="fixture-version"
             version.downloadUrl = url;
             QVERIFY(!ModCatalog::safeVersion(version, "1.21.8", ModPlatform::Fabric));
         }
+    }
+    void messageProtocolChecksEveryCall()
+    {
+        Assets assets;
+        QStringList selected;
+        Bridge bridge(&assets, [&](const QString& id) { selected << id; return true; }, [](const QString&, const QString&) { return QVariantMap{{"ok", true}}; });
+        QList<QJsonObject> sent;
+        Transport transport(&bridge, [&](const QString& json) { sent << QJsonDocument::fromJson(json.toUtf8()).object(); });
+        const auto receive = [&](const QJsonObject& message) {
+            sent.clear();
+            transport.receive(QJsonDocument(message).toJson());
+            return sent.isEmpty() ? QJsonObject() : sent.first();
+        };
+        const auto call = [&](const QString& session, int id, const QString& method, const QJsonArray& args) {
+            return receive({{"type", "call"}, {"session", session}, {"id", id}, {"method", method}, {"args", args}});
+        };
+        // Nothing works before the handshake, and an unknown protocol version is refused.
+        QVERIFY(call("", 1, "selectInstance", {"one"}).isEmpty());
+        emit bridge.modalChanged(true);
+        QVERIFY(sent.isEmpty());
+        QCOMPARE(receive({{"v", 99}, {"type", "hello"}}).value("code").toString(), QString("version"));
+        const auto welcome = receive({{"v", Transport::version}, {"type", "hello"}});
+        const auto session = welcome.value("session").toString();
+        QCOMPARE(session.size(), 32);
+        QVERIFY(welcome.value("methods").toArray().contains("snapshot"));
+        QVERIFY(!welcome.value("methods").toArray().contains("deleteLater"));
+        // Every signal the page may subscribe to is forwarded by hand, so a new one must be added there too.
+        QCOMPARE(welcome.value("signals").toArray(), (QJsonArray{"stateChanged", "modalChanged", "artworkChanged", "operationFailed", "ready",
+            "catalogFinished", "modProgress", "editorChanged", "editorRequested", "accountsRequested"}));
+
+        auto reply = call(session, 1, "selectInstance", {"one"});
+        QCOMPARE(reply.value("type").toString(), QString("result"));
+        QCOMPARE(reply.value("id").toInt(), 1);
+        QVERIFY(reply.value("value").toObject().contains("ok"));
+        QCOMPARE(selected, QStringList{"one"});
+        QCOMPARE(call(session, 1, "selectInstance", {"one"}).value("code").toString(), QString("duplicate"));
+        QCOMPARE(selected.size(), 1);
+        // Exact argument types and counts only, and only methods declared for the page.
+        int id = 1;
+        for (const auto& [method, args, code] : QList<std::tuple<QString, QJsonArray, QString>>{
+                 {"selectInstance", {5}, "arguments"}, {"selectInstance", {QJsonValue::Null}, "arguments"}, {"selectInstance", {}, "method"},
+                 {"selectInstance", {"one", "two"}, "method"}, {"setAutomaticUpdates", {"true"}, "arguments"},
+                 {"searchPacks", {"r", "modrinth", "q", 1.5}, "arguments"}, {"searchPacks", {"r", "modrinth", "q", 1e12}, "arguments"},
+                 {"deleteLater", {}, "method"}, {"setObjectName", {"x"}, "method"}, {"stateChanged", {QJsonObject()}, "method"}, {"scheduleState", {}, "method"}})
+            QCOMPARE(call(session, ++id, method, args).value("code").toString(), code);
+        QCOMPARE(selected.size(), 1);
+        QVERIFY(call("another-session", ++id, "selectInstance", {"one"}).isEmpty());
+        sent.clear();
+        transport.receive(QString(Transport::maxMessageSize + 1, ' '));
+        transport.receive("not json");
+        QVERIFY(sent.isEmpty());
+
+        // While paused, results and one-off events wait in order and only the newest state survives.
+        transport.setPaused(true);
+        emit bridge.stateChanged({{"n", 1}});
+        emit bridge.operationFailed("a", "b");
+        emit bridge.stateChanged({{"n", 2}});
+        QVERIFY(sent.isEmpty());
+        transport.setPaused(false);
+        QCOMPARE(sent.size(), 2);
+        QCOMPARE(sent.at(0).value("name").toString(), QString("operationFailed"));
+        QCOMPARE(sent.at(1).value("args").toArray().at(0).toObject().value("n").toInt(), 2);
+        QCOMPARE(sent.at(1).value("session").toString(), session);
+
+        // A reloaded page gets a new session and the old one ends.
+        const auto next = receive({{"v", Transport::version}, {"type", "hello"}}).value("session").toString();
+        QVERIFY(next != session);
+        QVERIFY(call(session, ++id, "selectInstance", {"one"}).isEmpty());
+        QCOMPARE(call(next, 1, "selectInstance", {"one"}).value("type").toString(), QString("result"));
     }
     void modCatalogRequiresTrustedSelectionAndReview()
     {

@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <QHash>
-#include <QWebEngineUrlSchemeHandler>
+#include <QObject>
+#include <QUrl>
+#include <functional>
 
 namespace Awake::Web {
-class Assets final : public QWebEngineUrlSchemeHandler {
+// Everything the bundled page may load, whichever browser engine asks for it.
+class Assets final : public QObject {
     Q_OBJECT
 public:
-    explicit Assets(QObject* parent = nullptr);
+    // An empty mime type means the resource does not exist.
+    using Reply = std::function<void(const QByteArray& mime, const QByteArray& bytes)>;
+    static const char contentSecurityPolicy[];
+    using QObject::QObject;
     QString putImage(const QByteArray& png);
     void removeImage(const QString& url);
-    void requestStarted(QWebEngineUrlRequestJob* request) override;
+    void fetch(const QUrl& url, const Reply& reply);
 private:
     QHash<QString, QByteArray> m_images;
 };
-void initialize();
 }  // namespace Awake::Web
