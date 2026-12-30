@@ -43,7 +43,13 @@ Shell::Shell(QWidget* parent) : QWidget(parent)
     m_engine->widget()->hide();
     m_timeout = new QTimer(this);
     m_timeout->setSingleShot(true);
-    connect(m_timeout, &QTimer::timeout, this, [this] { emit failed(tr("The Awake web interface did not connect. The widget interface is available.")); });
+    m_timeout->setInterval(20000);
+    connect(m_timeout, &QTimer::timeout, this, [this] {
+        // A page that recovers while the window is minimized cannot connect before the player returns.
+        if (m_ready && m_suspended) m_timeout->start();
+        else emit failed(tr("The Awake web interface did not connect. The widget interface is available."));
+    });
+    connect(m_engine, &Engine::recovering, this, [this] { m_timeout->start(); });
     connect(m_engine, &Engine::failed, this, [this](const QString& reason) { if (!m_stopped) emit failed(reason); });
     connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, &Shell::shutdown);
 }
@@ -57,9 +63,9 @@ void Shell::start(Bridge* bridge)
 {
     m_bridge = bridge;
     connect(bridge, &Bridge::ready, this, [this] {
+        m_timeout->stop();
         if (m_stopped || m_ready) return;
         m_ready = true;
-        m_timeout->stop();
         qInfo() << "Awake frontend ready" << m_started.elapsed() << "ms";
         m_loading->hide();
         m_engine->widget()->show();
@@ -67,7 +73,7 @@ void Shell::start(Bridge* bridge)
         setSuspended(m_suspended);
     });
     m_started.start();
-    m_timeout->start(20000);
+    m_timeout->start();
     m_engine->load(bridge);
 }
 
@@ -126,6 +132,7 @@ void Shell::setSuspended(bool suspended)
 {
     if (m_stopped) return;
     m_suspended = suspended;
+    if (m_timeout->isActive()) m_timeout->start();
     if (m_bridge) m_bridge->setActive(!suspended);
     m_engine->setState(!m_ready ? Engine::State::Loading : suspended ? Engine::State::Suspended : Engine::State::Active);
 }
@@ -134,6 +141,7 @@ void Shell::focusSearch()
 {
     if (m_stopped || !m_ready) return;
     m_engine->widget()->setFocus(Qt::ShortcutFocusReason);
-    m_engine->runScript("(() => { const search = document.getElementById('instance-search'); if (search && !search.disabled) { search.focus(); search.select(); } })()");
+    // The page decides what the shortcut means; it opens the library first when another page is shown.
+    m_engine->runScript("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }))");
 }
 }  // namespace Awake::Web

@@ -91,7 +91,11 @@ class AwakeWebShellTest : public QObject {
         QVERIFY(view && bridge);
     }
     // Only the WebView2 engine keeps the window edges above the page.
-    bool webView2() const { return FindWindowExW(HWND(view->winId()), nullptr, L"AwakeWindowEdges", nullptr); }
+#ifdef AWAKE_WEBVIEW2
+    static constexpr bool webView2 = true;
+#else
+    static constexpr bool webView2 = false;
+#endif
     // Ends the browser this test itself started, never one that belongs to another application.
     static int killOwnBrowser()
     {
@@ -378,7 +382,7 @@ class AwakeWebShellTest : public QObject {
     }
     void windowEdgesStayResizable()
     {
-        if (!webView2()) QSKIP("Only the WebView2 engine keeps the window edges above the page");
+        if (!webView2) QSKIP("Only the WebView2 engine keeps the window edges above the page");
         window->showNormal();
         QTest::qWait(100);
         const auto hwnd = HWND(window->winId());
@@ -403,6 +407,12 @@ class AwakeWebShellTest : public QObject {
         view->setFocus();
         QTest::keyClick(view, Qt::Key_F, Qt::ControlModifier);
         QTRY_COMPARE(evaluate("document.activeElement.id").toString(), QString("instance-search"));
+        // From another page the shortcut leads back to the library first.
+        open("settings");
+        QTRY_VERIFY(evaluate("document.querySelector('.settings-page') !== null").toBool());
+        view->setFocus();
+        QTest::keyClick(view, Qt::Key_F, Qt::ControlModifier);
+        QTRY_COMPARE(evaluate("document.querySelector('.launcher').dataset.page + '/' + document.activeElement.id").toString(), QString("library/instance-search"));
     }
     void javaPickerUsesNativeSettings()
     {
@@ -620,9 +630,11 @@ class AwakeWebShellTest : public QObject {
             const auto expected = locale == "en_US" ? "en" : locale == "zh_CN" ? "zh-CN" : locale == "zh_TW" ? "zh-TW" : "th";
             QTRY_COMPARE(evaluate("document.documentElement.lang").toString(), QString(expected));
         }
-        evaluate("window.location.href = 'file:///C:/Windows/win.ini'");
-        QCoreApplication::processEvents();
-        QCOMPARE(evaluate("location.href").toString(), QString("awake://ui/"));
+        for (const auto* outside : {"file:///C:/Windows/win.ini", "https://example.invalid/", "awake://ui/other.html"}) {
+            evaluate(QString("window.location.href = '%1'").arg(outside));
+            QTest::qWait(200);
+            QCOMPARE(evaluate("location.href").toString(), QString("awake://ui/"));
+        }
         evaluate("fetch('https://example.invalid/').then(() => window.__escaped = true, () => window.__blocked = true); 0");
         QTRY_VERIFY(evaluate("window.__blocked === true && !window.__escaped").toBool());
     }
@@ -658,7 +670,7 @@ class AwakeWebShellTest : public QObject {
     }
     void browserCrashReloadsTheInterface()
     {
-        if (!webView2()) QSKIP("Qt WebEngine runs its browser inside the launcher");
+        if (!webView2) QSKIP("Qt WebEngine runs its browser inside the launcher");
         QSignalSpy failures(shell, &Awake::Web::Shell::failed);
         evaluate("window.__beforeCrash = true");
         QCOMPARE(killOwnBrowser(), 1);
@@ -669,7 +681,7 @@ class AwakeWebShellTest : public QObject {
     }
     void missingRuntimeOffersTheInstaller()
     {
-        if (!webView2()) QSKIP("Qt WebEngine ships with the launcher");
+        if (!webView2) QSKIP("Qt WebEngine ships with the launcher");
         window->close();
         qputenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", "C:\\awake-test-no-webview2");
         const auto restore = qScopeGuard([] { qunsetenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"); });

@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
+#include <filesystem>
 #include "awake/web/AwakeCovers.h"
 
 using namespace Awake::Web;
@@ -106,6 +107,25 @@ private slots:
         QVERIFY(after != before);
         QVERIFY(shows(load(covers, after + "/320.webp"), Qt::blue));
         QVERIFY(load(covers, before + "/320.webp").isEmpty());
+    }
+
+    void aLinkedCopyNeverChangesTheOriginalCover()
+    {
+        const auto red = m_folder.filePath("red.png"), blue = m_folder.filePath("blue.png");
+        picture(red, Qt::red, {640, 360});
+        picture(blue, Qt::blue, {640, 360});
+        QVERIFY(Covers::setCustom(m_instance, red));
+        const auto original = m_instance + '/' + Covers::customFile;
+        const auto before = contents(original);
+        const auto copy = m_folder.filePath("copy");
+        QVERIFY(QDir().mkpath(copy));
+        std::error_code error;
+        std::filesystem::create_symlink(original.toStdWString(), (copy + '/' + Covers::customFile).toStdWString(), error);
+        if (error) QSKIP("This account may not create symbolic links");
+        QVERIFY(Covers::setCustom(copy, blue));
+        QCOMPARE(contents(original), before);
+        QVERIFY(!QFileInfo(copy + '/' + Covers::customFile).isSymLink());
+        QVERIFY(contents(copy + '/' + Covers::customFile) != before);
     }
 
     void chosenCoverIsACopyAndResetRemovesOnlyIt()

@@ -124,7 +124,7 @@ public:
     WebViewEngine(Assets* assets, QWidget* parent) : Engine(parent), m_assets(assets), m_host(new Host(parent))
     {
         m_host->resized = [this] { fit(); };
-        m_edges = createEdges(window());
+        m_edges = createEdges(reinterpret_cast<HWND>(m_host->winId()));
         qApp->installNativeEventFilter(this);
     }
 
@@ -238,7 +238,8 @@ private:
         }, Qt::QueuedConnection);
     }
 
-    HWND window() const { return reinterpret_cast<HWND>(m_host->winId()); }
+    // Null once Qt has destroyed the window while closing. winId() would try to create it again, without end.
+    HWND window() const { return reinterpret_cast<HWND>(m_host->internalWinId()); }
 
     void close()
     {
@@ -271,6 +272,7 @@ private:
     void environmentCreated(HRESULT created, ICoreWebView2Environment* environment)
     {
         ComPtr<ICoreWebView2Environment10> environment10;
+        if (!window()) return;
         if (FAILED(created) || FAILED(environment->QueryInterface(IID_PPV_ARGS(&environment10)))) return failStart("environment", created);
         m_environment = environment;
         ComPtr<ICoreWebView2ControllerOptions> options;
@@ -289,6 +291,8 @@ private:
 
     void controllerCreated(HRESULT made, ICoreWebView2Controller* controller)
     {
+        // The window was closed while the browser was starting. Any other cause is still reported by Shell's connect timer.
+        if (made == E_ABORT) return;
         if (FAILED(made)) return failStart("controller", made);
         m_controller = controller;
         m_controller->get_CoreWebView2(&m_view);
@@ -450,7 +454,8 @@ private:
         qWarning() << "Awake web process failed:" << static_cast<int>(kind);
         const bool browser = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
         // WebView2 restarts its GPU, utility, and other helper processes itself.
-        if (!browser && kind != COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED && kind != COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE) return;
+        // A page that is only slow, as on a busy computer, answers again later. Reloading it would discard what the player typed.
+        if (!browser && kind != COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) return;
         if (!m_recovery.isValid() || m_recovery.elapsed() > 60000) {
             m_recovery.start();
             m_recoveries = 0;
@@ -460,11 +465,12 @@ private:
             return;
         }
         // The page says hello again and asks for a fresh snapshot, so no launcher state is lost.
+        emit recovering();
         if (browser) {
             close();
             create();
-        } else {
-            m_view->Reload();
+        } else if (FAILED(m_view->Reload())) {
+            emit failed(Shell::tr("The Awake web renderer stopped. The widget interface is available."));
         }
     }
 

@@ -149,8 +149,11 @@ bool Covers::setCustom(const QString& instanceRoot, const QString& imageFile)
     const auto image = readImage(imageFile);
     if (image.isNull() || !QFileInfo(instanceRoot).isDir()) return false;
     const auto bytes = encode(crop(image, 1920), 90);
-    QSaveFile file(instanceRoot + '/' + customFile);
-    return !bytes.isEmpty() && file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+    const auto path = instanceRoot + '/' + customFile;
+    // A copy made with symbolic links shares the cover of the original, and QSaveFile would write through the link.
+    if (bytes.isEmpty() || (QFileInfo(path).isSymLink() && !QFile::remove(path))) return false;
+    QSaveFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
 }
 
 bool Covers::reset(const QString& instanceRoot)

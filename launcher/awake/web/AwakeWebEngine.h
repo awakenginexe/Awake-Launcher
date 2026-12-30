@@ -29,6 +29,8 @@ public:
     virtual void runScript(const QString& script, const std::function<void(const QVariant&)>& done = {}) = 0;
     virtual void repaint() {}
 signals:
+    // The page is being loaded again after a crash; the bridge's ready signal follows when it has connected.
+    void recovering();
     void failed(const QString& reason);
 };
 }  // namespace Awake::Web
