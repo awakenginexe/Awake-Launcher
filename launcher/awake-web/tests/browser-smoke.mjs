@@ -72,7 +72,16 @@ function layoutProblems([english, translated]) {
 
 check('five hundred instances render, search and scroll quickly', { query: 'count=500', alone: true }, async page => {
   assert.equal(await page.locator('.instance-card').count(), 500);
-  assert.equal(await page.locator('.instance-card').first().evaluate(card => getComputedStyle(card).contentVisibility), 'auto');
+  const heights = await page.locator('.page-scroll').first().evaluate(async element => {
+    const seen = new Set([element.scrollHeight]);
+    for (const part of [.3, .6, 1, 0]) {
+      element.scrollTop = part * element.scrollHeight;
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      seen.add(element.scrollHeight);
+    }
+    return [...seen];
+  });
+  assert.equal(heights.length, 1, `The page height changed while scrolling: ${heights}`);
   const milliseconds = await page.evaluate(async () => {
     const input = document.querySelector('#instance-search');
     const time = async value => {
