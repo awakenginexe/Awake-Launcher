@@ -591,6 +591,15 @@ QVariantMap Bridge::packVersions(const QString& requestId, const QString& provid
     return success();
 }
 
+QVariantMap Bridge::packDetails(const QString& requestId, const QString& provider, const QString& packId)
+{
+    if (!m_active || requestId.isEmpty() || requestId.size() > 64 || packId.isEmpty() || packId.size() > 256 ||
+        !QStringList{"modrinth", "curseforge", "atlauncher", "ftb", "ftb-legacy", "ftb-app", "technic"}.contains(provider))
+        return {{"ok", false}, {"error", tr("Invalid pack selection.")}};
+    m_packCatalog->details(requestId, provider, packId);
+    return success();
+}
+
 QVariantMap Bridge::instancePackVersions(const QString& requestId, const QString& id)
 {
     auto* instance = APPLICATION->instances()->getInstanceById(id);

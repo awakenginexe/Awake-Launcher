@@ -864,12 +864,29 @@ check('packs are found, paged and installed from every source', { query: 'count=
   for (const provider of ['curseforge', 'modrinth', 'atlauncher', 'ftb', 'ftb-legacy', 'ftb-app', 'technic']) {
     await page.locator(`.discover-providers [data-tab="${provider}"]`).click();
     await card.filter({ hasText: `${provider} API fixture 0` }).click();
-    await page.locator('#pack-version[value=release-123]').waitFor();
+    await page.locator('.pack-modal').waitFor();
+    await page.locator('.pack-version-row.is-selected[data-version="release-123"]').waitFor();
+    assert.equal(await page.locator('#pack-version').inputValue(), 'release-123');
+    await page.keyboard.press('Escape');
+    await page.locator('.pack-modal').waitFor({ state: 'detached' });
   }
   await page.locator('.catalog-more').click();
   await card.nth(1).waitFor();
+  await card.filter({ hasText: 'technic API fixture 0' }).click();
+  await page.locator('.pack-modal').waitFor();
+  await page.locator('.pack-media-stage').waitFor();
+  await page.locator('.pack-thumb').nth(1).click();
+  await page.locator('.pack-video-cta').waitFor();
+  assert.equal(await page.locator('.pack-video-cta').getAttribute('href'), 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  await page.locator('.pack-version-row[data-version="beta-124"]').click();
+  await page.locator('.pack-version-row.is-selected[data-version="beta-124"]').waitFor();
+  assert.equal(await page.locator('#pack-version').inputValue(), 'beta-124');
+  await page.locator('.pack-version-row[data-version="release-123"]').click();
+  await page.locator('.pack-version-row.is-selected[data-version="release-123"]').waitFor();
+  assert.equal(await page.locator('#pack-version').inputValue(), 'release-123');
   await page.locator('#pack-name').fill('My pack');
   await page.locator('.pack-install').click();
+  await page.locator('.pack-modal').waitFor({ state: 'detached' });
   const [action, payload] = await last(page);
   assert.equal(action, 'installPack');
   const install = JSON.parse(payload);
@@ -1216,9 +1233,10 @@ for (const [locale, code] of locales) {
     await page.evaluate(installSkins);
     for (const place of ['discover', 'skins', 'settings']) {
       await go(page, place);
-      if (place === 'discover') { await page.locator('.modpack-card').first().click(); await page.locator('#pack-version').waitFor(); }
+      if (place === 'discover') { await page.locator('.modpack-card').first().click(); await page.locator('.pack-version-row.is-selected').waitFor(); await page.locator('.pack-media-stage').waitFor(); }
       if (place === 'skins') await page.waitForFunction(() => document.querySelector('.skin-canvas')?.dataset.layers);
       await look(place);
+      if (place === 'discover') { await page.keyboard.press('Escape'); await page.locator('.pack-modal').waitFor({ state: 'detached' }); }
     }
     for (const tab of ['appearance', 'java', 'memory', 'graphics', 'window', 'updates', 'folders']) {
       await page.locator(`.settings-tab-btn[data-tab=${tab}]`).click();

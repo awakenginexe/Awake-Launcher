@@ -561,6 +561,14 @@ version="fixture-version"
         QCOMPARE(completed.size(), 1);
         QVERIFY(!completed.first().at(1).toMap().value("ok").toBool());
     }
+    void packDetailsRejectsInvalidRequests()
+    {
+        Assets assets;
+        Bridge bridge(&assets, [](const QString&) { return false; }, [](const QString&, const QString&) { return QVariantMap{}; });
+        QVERIFY(!bridge.packDetails("", "modrinth", "abc").value("ok").toBool());
+        QVERIFY(!bridge.packDetails("req-1", "unknown", "abc").value("ok").toBool());
+        QVERIFY(!bridge.packDetails("req-2", "modrinth", "").value("ok").toBool());
+    }
     void installedDataLocationsPreservePortableAndCustomPaths()
     {
         QTemporaryDir install;

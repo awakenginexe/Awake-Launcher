@@ -159,6 +159,7 @@ export function useLauncher() {
   const modService = createModService(queryCatalog);
   const searchPacks = (provider: string, query: string, offset: number) => queryCatalog('searchPacks', [provider, query, offset]);
   const packVersions = (provider: string, id: string) => queryCatalog('packVersions', [provider, id]);
+  const packDetails = (provider: string, id: string) => queryCatalog('packDetails', [provider, id]);
   async function updatePack(id: string, version: string) {
     const result = await javaCall('updateInstancePack', [id, version]) as { confirmation: NonNullable<typeof packConfirmation.value> };
     packConfirmation.value = result.confirmation;
@@ -219,5 +220,5 @@ export function useLauncher() {
     disposeSignals.forEach(dispose => dispose());
     motionQuery.removeEventListener('change', motionChanged);
   });
-  return { state, status, totalPlaytime, busy, failure, showFailure, reducedMotion, systemMotion, t, connect, select, launch, action, preference, searchPacks, packVersions, minecraftVersions, browseArchive, localInstances, editorChange, editorRequest, accountsRequest, instanceDetails, instanceCommand, javaService, modService, skinService, coverService, gpuService, gpuChoice, continueGpuLaunch, updateService, packService, packChoice, decidePackUpdate, packConfirmation, confirmPackUpdate };
+  return { state, status, totalPlaytime, busy, failure, showFailure, reducedMotion, systemMotion, t, connect, select, launch, action, preference, searchPacks, packVersions, packDetails, minecraftVersions, browseArchive, localInstances, editorChange, editorRequest, accountsRequest, instanceDetails, instanceCommand, javaService, modService, skinService, coverService, gpuService, gpuChoice, continueGpuLaunch, updateService, packService, packChoice, decidePackUpdate, packConfirmation, confirmPackUpdate };
 }

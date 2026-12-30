@@ -89,7 +89,29 @@ function installNative() {
       window.__nativeTest.calls.push(['searchPacks', provider, query, offset]); cb({ok:true});
       setTimeout(() => this.catalogFinished.emit(id, query === 'fail' ? {ok:false,error:'Test provider unavailable'} : {ok:true,hasMore:offset === 0,packs:query === 'empty' ? [] : window.__packs ?? [{id:provider + '-' + offset,name:provider + ' API fixture ' + offset,author:'Test API',description:'Fixture for real bridge wiring',downloads:'42',icon:'',minecraft:'1.21.1',loader:'Fabric'}]}), query === 'slow' ? 1000 : 20);
     },
-    packVersions(id, provider, packId, cb) { cb({ok:true}); this.catalogFinished.emit(id, {ok:true,versions:window.__versions ?? [{id:'release-123',name:'Actual API release',minecraft:'1.21.1',loader:'Fabric'}]}); },
+    packVersions(id, provider, packId, cb) { cb({ok:true}); this.catalogFinished.emit(id, {ok:true,versions:window.__versions ?? [{id:'release-123',name:'Actual API release',minecraft:'1.21.1',loader:'Fabric',date:'2026-10-12',releaseType:'release'},{id:'beta-124',name:'Beta API release',minecraft:'1.21.1',loader:'Fabric',date:'2026-10-20',releaseType:'beta'}]}); },
+    packDetails(id, provider, packId, cb) {
+      window.__nativeTest.calls.push(['packDetails', provider, packId]); cb({ok:true});
+      setTimeout(() => this.catalogFinished.emit(id, {
+        ok: true,
+        details: window.__packDetails ?? {
+          summary: 'Rich overview fixture for Discover modal.',
+          blocks: [
+            { type: 'heading', text: 'Highlights' },
+            { type: 'paragraph', text: 'Explore the curated modpack with optimized performance and balanced progression.' },
+            { type: 'list', items: ['Pre-configured performance mods', 'Curated quests and progression', 'Balanced world generation'] }
+          ],
+          media: [
+            { kind: 'image', url: coverUrl(1) + '/640.webp', title: 'Featured screenshot' },
+            { kind: 'video', url: coverUrl(2) + '/640.webp', title: 'Showcase trailer', videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }
+          ],
+          links: {
+            website: 'https://modrinth.com/modpack/fixture',
+            source: 'https://github.com/example/fixture'
+          }
+        }
+      }), 10);
+    },
     instancePackVersions(request, id, cb) { cb({ok:true}); this.catalogFinished.emit(request, {ok:true,versions:[{id:'release-456',name:'New pack release',minecraft:'1.21.1',loader:'Fabric'},{id:'release-123',name:'Actual API release',minecraft:'1.21.1',loader:'Fabric'}]}); },
     updateInstancePack(id, versionId, cb) {
       window.__nativeTest.calls.push(['updateInstancePack', id, versionId]);

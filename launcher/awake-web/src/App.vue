@@ -22,7 +22,7 @@ import SkinsPage from './pages/SkinsPage.vue';
 
 type Page = 'library' | 'instance' | 'discover' | 'skins' | 'settings';
 
-const { state, status, totalPlaytime, busy, failure, showFailure, reducedMotion, systemMotion, t, connect, select, launch, action, preference, searchPacks, packVersions, minecraftVersions, browseArchive, localInstances, instanceDetails, instanceCommand, editorChange, editorRequest, accountsRequest, javaService, modService, skinService, coverService, gpuService, gpuChoice, continueGpuLaunch, updateService, packService, packChoice, decidePackUpdate, packConfirmation, confirmPackUpdate } = useLauncher();
+const { state, status, totalPlaytime, busy, failure, showFailure, reducedMotion, systemMotion, t, connect, select, launch, action, preference, searchPacks, packVersions, packDetails, minecraftVersions, browseArchive, localInstances, instanceDetails, instanceCommand, editorChange, editorRequest, accountsRequest, javaService, modService, skinService, coverService, gpuService, gpuChoice, continueGpuLaunch, updateService, packService, packChoice, decidePackUpdate, packConfirmation, confirmPackUpdate } = useLauncher();
 
 const page = ref<Page>('library');
 const visited = ref(new Set<Page>());
@@ -205,7 +205,7 @@ onUnmounted(() => { window.removeEventListener('keydown', keydown); clearTimeout
             <InstancePage ref="instancePage" :key="openId" :instance="openedInstance" :initial-section="openSection" :change="editorChange" :locale="state.locale" :busy="busy" :enabled="enabled" :total-memory-mb="state.totalMemoryMb" :t="t" :details="instanceDetails" :command="instanceCommand" :minecraft-versions="minecraftVersions" :java-service="javaService" :mod-service="modService" :pack-service="packService" :cover-service="coverService" @back="go('library')" @play="play(openId)" @stop="stop(openId)" @folder="action('folder', openId)" @menu="(anchor, invoker) => openMenu(openedInstance!, anchor, invoker)" />
           </div>
           <div v-if="visited.has('discover')" v-show="page === 'discover'" class="page-scroll">
-            <DiscoverPage :groups="groups" :enabled="enabled" :locale="state.locale" :search-packs="searchPacks" :pack-versions="packVersions" :t="t" @install="payload => action('installPack', JSON.stringify(payload))" />
+            <DiscoverPage :groups="groups" :enabled="enabled" :locale="state.locale" :search-packs="searchPacks" :pack-versions="packVersions" :pack-details="packDetails" :t="t" @install="payload => action('installPack', JSON.stringify(payload))" />
           </div>
           <div v-if="page === 'skins'" class="page-scroll">
             <SkinsPage :accounts="state.accounts" :account-id="skinAccount" :service="skinService" :report="skinFailed" :t="t" @account="id => skinAccountId = id" @accounts="openAccounts" />
