@@ -141,9 +141,10 @@ public:
             qWarning() << "Awake web renderer terminated:" << status << "exit code:" << exitCode;
             emit failed(Shell::tr("The Awake web renderer stopped. The widget interface is available."));
         });
+        // Only the first load counts: Qt also reports a refused navigation as a failed load, although the page stays.
         connect(m_view, &QWebEngineView::loadFinished, this, [this](bool ok) {
             if (!ok) emit failed(Shell::tr("The bundled Awake interface could not be loaded. The widget interface is available."));
-        });
+        }, Qt::SingleShotConnection);
     }
 
     ~QtEngine() override
