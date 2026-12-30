@@ -17,6 +17,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTemporaryDir>
+#include <QStandardPaths>
 #include <QTest>
 #include <QUrlQuery>
 using namespace Awake::Core;
@@ -223,7 +224,13 @@ QJsonObject only(const ServiceError& error, const QString& kind)
 
 class DependencyResolutionTest : public QObject {
     Q_OBJECT
+public:
+    static void initMain() { QStandardPaths::setTestModeEnabled(true); }
 private slots:
+    void initTestCase()
+    {
+        QCOMPARE(coordinationBasePath(), QFileInfo(QDir::tempPath()).canonicalFilePath() + "/AwakeSharedCore-test");
+    }
     void rangesFollowLoaderSemantics()
     {
         QCOMPARE(compareVersions("1.0", "1.0.0"), 0); QVERIFY(compareVersions("1.0-beta", "1.0") < 0);

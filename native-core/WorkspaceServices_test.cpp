@@ -24,6 +24,7 @@
 #include <QSemaphore>
 #include <QRunnable>
 #include <QScopeGuard>
+#include <QStandardPaths>
 #include <qt_windows.h>
 using namespace Awake::Core;
 using namespace Awake::Integration;
@@ -551,6 +552,7 @@ private slots:
 };
 int main(int argc, char** argv)
 {
+    QStandardPaths::setTestModeEnabled(true);
     QCoreApplication app(argc, argv);
     if (app.arguments().size() == 3 && app.arguments()[1] == "--crash-fixture") {
         try {

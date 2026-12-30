@@ -171,7 +171,8 @@ class OrSetting : public Setting {
 MinecraftInstance::MinecraftInstance(SettingsObject* globalSettings, std::unique_ptr<SettingsObject> settings, const QString& rootDir)
     : BaseInstance(globalSettings, std::move(settings), rootDir)
 {
-    m_components.reset(new PackProfile(this));
+    const auto latestVersion = m_settings->registerSetting("UseLatestMinecraftVersion", false);
+    m_components.reset(new PackProfile(this, latestVersion.get()));
 }
 
 MinecraftInstance::~MinecraftInstance() {}
@@ -192,7 +193,6 @@ void MinecraftInstance::loadSpecificSettings()
     m_settings->registerSetting("AwakeJvmPreset", "custom");
     auto profileOverride = m_settings->registerSetting("OverrideJavaProfile", false);
     m_settings->registerSetting("AutomaticJava", false);
-    m_settings->registerSetting("UseLatestMinecraftVersion", false);
     m_settings->registerSetting("UseLatestMinecraftVersionType", "release");
 
     if (auto global_settings = globalSettings()) {

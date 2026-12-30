@@ -1,8 +1,10 @@
 #include <QTest>
 
 #include <settings/INIFile.h>
+#include <settings/INISettingsObject.h>
 #include <QList>
 #include <QSettings>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QVariant>
 #include "FileSystem.h"
@@ -14,6 +16,88 @@ class IniFileTest : public QObject {
    private slots:
     void initTestCase() {}
     void cleanupTestCase() {}
+
+    void test_LoadFailureIsReported()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        INISettingsObject missing(dir.filePath("missing.ini"));
+        QVERIFY(!missing.loadedSuccessfully());
+        QVERIFY(missing.canSave());
+
+        const auto path = dir.filePath("malformed.ini");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QByteArray contents("[General]\nConfigVersion=1.3\nname=preserve\n[broken\n");
+        QCOMPARE(file.write(contents), contents.size());
+        file.close();
+        INISettingsObject malformed(path);
+        QVERIFY(!malformed.loadedSuccessfully());
+        QVERIFY(!malformed.canSave());
+        malformed.registerSetting("name", "");
+        malformed.set("name", "replacement");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), contents);
+    }
+
+    void test_ReloadMissingFileStaysSaveable()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        INISettingsObject missing(dir.filePath("new.ini"));
+        QVERIFY(!missing.loadedSuccessfully());
+        QVERIFY(missing.canSave());
+        QVERIFY(!missing.reload());
+        QVERIFY(!missing.loadedSuccessfully());
+        QVERIFY(missing.canSave());
+        missing.registerSetting("name", "");
+        missing.set("name", "created");
+        QVERIFY(missing.loadedSuccessfully());
+        QVERIFY(missing.canSave());
+
+        // A transient save failure (path replaced by a directory) must not clear loadedSuccessfully.
+        QTemporaryDir dir2;
+        QVERIFY(dir2.isValid());
+        const auto validPath = dir2.filePath("saved.ini");
+        INISettingsObject saved(validPath);
+        saved.registerSetting("name", "");
+        saved.set("name", "ok");
+        QVERIFY(saved.loadedSuccessfully());
+        QVERIFY(QFile::remove(validPath));
+        QVERIFY(QDir().mkdir(validPath));
+        saved.set("name", "blocked");
+        QVERIFY(saved.loadedSuccessfully());
+        QVERIFY(saved.canSave());
+    }
+
+    void test_ReloadFailurePreservesPreviousSettingsAndDisk()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        INISettingsObject settings(dir.filePath("valid.ini"));
+        settings.registerSetting("name", "");
+        settings.set("name", "before");
+        QFile config(settings.filePath());
+        QVERIFY(config.open(QIODevice::WriteOnly));
+        const QByteArray corrupt("broken\0config", 13);
+        QCOMPARE(config.write(corrupt), corrupt.size());
+        config.close();
+        QVERIFY(!settings.reload());
+        QCOMPARE(settings.get("name").toString(), QString("before"));
+        settings.set("name", "after");
+        QVERIFY(config.open(QIODevice::ReadOnly));
+        QCOMPARE(config.readAll(), corrupt);
+    }
+
+    void test_LegacyCommentsAndMalformedLines()
+    {
+        INIFile ini;
+        QVERIFY(ini.loadFile(QByteArray("# empty\n; comment\n[General]\n")));
+        QVERIFY(ini.loadFile(QByteArray("name=escaped\\#hash # comment\n")));
+        QCOMPARE(ini.value("name").toString(), QString("escaped#hash"));
+        QVERIFY(!ini.loadFile(QByteArray("name=partial\nbroken line\n")));
+        QCOMPARE(ini.value("name").toString(), QString("escaped#hash"));
+    }
 
     void test_Escape_data()
     {

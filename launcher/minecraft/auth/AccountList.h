@@ -91,9 +91,7 @@ class AccountList : public QAbstractListModel {
     /*!
      * Sets the path to load/save the list file from/to.
      * If autosave is true, this list will automatically save to the given path whenever it changes.
-     * THIS FUNCTION DOES NOT LOAD THE LIST. If you set autosave, be sure to call loadList() immediately
-     * after calling this function to ensure an autosaved change doesn't overwrite the list you intended
-     * to load.
+     * THIS FUNCTION DOES NOT LOAD THE LIST. Call loadList() before saving; a failed load blocks saves.
      */
     void setListFilePath(QString path, bool autosave = false);
 
@@ -115,6 +113,7 @@ class AccountList : public QAbstractListModel {
     uint32_t m_activityCount = 0;
    signals:
     void listChanged();
+    void saveFailed(const QString& message);
     void listActivityChanged();
     void defaultAccountChanged();
     void activityChanged(bool active);
@@ -172,4 +171,6 @@ class AccountList : public QAbstractListModel {
      * Ignored if m_listFilePath is blank.
      */
     bool m_autosave = false;
+    bool m_saveAllowed = false;
+    bool failPersistence(const QString& message);
 };

@@ -412,6 +412,10 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
     // change folder
     QString dataDirEnv;
     QString dirParam = parser.value("dir");
+    if (parser.isSet("dir") && dirParam.trimmed().isEmpty()) {
+        showFatalErrorMessage(tr("Missing data folder"), tr("Specify a data folder after --dir."));
+        return;
+    }
     if (!dirParam.isEmpty()) {
         // the dir param. it makes multimc data path point to whatever the user specified
         // on command line
@@ -446,7 +450,9 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         else {
             dataPath = Awake::installedDataPath(m_rootPath, dataPath);
             if (dataPath.isEmpty()) {
-                showFatalErrorMessage("Invalid launcher data location.", "Run Setup and choose a valid absolute data folder.");
+                showFatalErrorMessage(tr("Launcher data folder unavailable"),
+                                      tr("Reconnect the drive and check folder permissions, then try again. "
+                                         "If you moved your data, run Setup and select the existing folder, or start with --dir and its full path."));
                 return;
             }
         }
@@ -477,6 +483,8 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
                                   .arg(dataPath));
         return;
     }
+    // Resolve a relative --dir only once, before caches and the updater use it from the new working directory.
+    dataPath = QDir::currentPath();
     m_dataPath = dataPath;
 
     /*
@@ -672,8 +680,15 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
     // Initialize application settings
     {
-        // Provide a fallback for migration from PolyMC
-        m_settings.reset(new INISettingsObject({ BuildConfig.LAUNCHER_CONFIGFILE }, this));
+        auto config = std::make_unique<INISettingsObject>(BuildConfig.LAUNCHER_CONFIGFILE, this);
+        if (!config->canSave()) {
+            showFatalErrorMessage(tr("Unable to load launcher settings"),
+                                  tr("Check access to %1 or restore a backup before restarting. Awake did not replace your settings.")
+                                      .arg(BuildConfig.LAUNCHER_CONFIGFILE));
+            return;
+        }
+        connect(config.get(), &INISettingsObject::saveFailed, this, &Application::showStorageWarning);
+        m_settings = std::move(config);
 
         // Theming
         m_settings->registerSetting("IconTheme", "pe_light");
@@ -964,7 +979,13 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
     // Initialize playtime settings, stored separately so this data can be synced
     // independently of machine-specific configuration
     {
-        m_playtimeSettings.reset(new INISettingsObject(QString("playtime.cfg"), this));
+        auto playtime = std::make_unique<INISettingsObject>(QString("playtime.cfg"), this);
+        if (!playtime->canSave()) {
+            showFatalErrorMessage(tr("Unable to load playtime"), tr("Check access to playtime.cfg or restore a backup before restarting."));
+            return;
+        }
+        connect(playtime.get(), &INISettingsObject::saveFailed, this, &Application::showStorageWarning);
+        m_playtimeSettings = std::move(playtime);
         m_playtimeSettings->registerSetting("TotalPlayTime", 0);
         m_playtimeSettings->registerSetting("TotalPlayTimeMigrated", false);
     }
@@ -1040,6 +1061,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         }
 
         m_instances.reset(new InstanceList(m_settings.get(), allInstDirs, this));
+        connect(m_instances.get(), &InstanceList::storageWarning, this, &Application::showStorageWarning);
         connect(instDirSetting.get(), &Setting::SettingChanged, m_instances.get(), &InstanceList::on_InstFolderChanged);
         connect(additionalInstanceDirsSetting.get(), &Setting::SettingChanged, m_instances.get(), &InstanceList::on_InstFolderChanged);
         qInfo() << "Loading Instances...";
@@ -1051,8 +1073,14 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
     {
         m_accounts.reset(new AccountList(this));
         qInfo() << "Loading accounts...";
+        connect(m_accounts.get(), &AccountList::saveFailed, this, &Application::showStorageWarning);
         m_accounts->setListFilePath("accounts.json", true);
-        m_accounts->loadList();
+        if (!m_accounts->loadList()) {
+            showFatalErrorMessage(tr("Unable to load accounts"),
+                                  tr("Awake could not read accounts.json safely. Check that you can access the file and that it uses a supported "
+                                     "format, or restore a backup before restarting. Your account file was left in place."));
+            return;
+        }
         m_accounts->fillQueue();
         qInfo() << "<> Accounts loaded.";
     }
@@ -1521,16 +1549,25 @@ void Application::performMainStartupAction()
         qDebug() << "<> Updater started.";
     }
 
-    {  // delete instances tmp dirctory
-        auto instDir = m_settings->get("InstanceDir").toString();
-        const QString tempRoot = FS::PathCombine(instDir, ".tmp");
-        FS::deletePath(tempRoot);
-    }
-
     if (!m_urlsToImport.isEmpty()) {
         qDebug() << "<> Processing" << m_urlsToImport.size() << "startup URL(s)";
         m_mainWindow->processURLs(m_urlsToImport);
     }
+}
+
+void Application::showStorageWarning(const QString& message)
+{
+    if (!m_storageWarnings.contains(message)) m_storageWarnings.append(message);
+    if (!m_mainWindow) return;
+    auto* box = m_mainWindow->findChild<QMessageBox*>("storageWarning");
+    if (!box) {
+        box = new QMessageBox(QMessageBox::Warning, tr("Launcher data needs attention"), {}, QMessageBox::Ok, m_mainWindow);
+        box->setObjectName("storageWarning");
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        connect(box, &QMessageBox::finished, this, [this] { m_storageWarnings.clear(); });
+    }
+    box->setText(m_storageWarnings.join("\n\n"));
+    box->show();
 }
 
 void Application::showFatalErrorMessage(const QString& title, const QString& content)
@@ -1850,6 +1887,7 @@ MainWindow* Application::showMainWindow(bool minimized)
         }
 
         m_mainWindow->checkInstancePathForProblems();
+        if (!m_storageWarnings.isEmpty()) showStorageWarning(m_storageWarnings.first());
         connect(this, &Application::updateAllowedChanged, m_mainWindow, &MainWindow::updatesAllowedChanged);
         connect(m_mainWindow, &MainWindow::isClosing, this, &Application::on_windowClose);
         m_openWindows++;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import type { Directive } from 'vue';
 import type { Instance, Scope, SortMode } from '../features/library/model.ts';
 import { filterInstances, groupNames, groupSections, sortInstances } from '../features/library/model.ts';
 import { formatPlaytime } from '../features/library/playtime.ts';
@@ -33,23 +34,98 @@ const activeId = ref('');
 const sorted = computed(() => sortInstances(props.instances, props.sort, props.locale));
 const groups = computed(() => groupNames(props.instances, props.locale));
 const scope = computed<Scope>(() => scopeId.value === 'pinned' ? { kind: 'pinned' } : scopeId.value.startsWith('group:') ? { kind: 'group', group: scopeId.value.slice(6) } : { kind: 'all' });
+const matches = computed(() => filterInstances(sorted.value, query.value, { kind: 'all' }));
 const scopes = computed(() => {
   if (props.instances.length < 2) return [];
   // Counts follow the search, so a tab says how many hits are behind it.
-  const matches = filterInstances(sorted.value, query.value, { kind: 'all' });
   const counts = new Map<string, number>();
-  for (const { group } of matches) counts.set(group, (counts.get(group) ?? 0) + 1);
+  for (const { group } of matches.value) counts.set(group, (counts.get(group) ?? 0) + 1);
   return [
-    { id: 'all', label: props.t('scopeAll'), count: matches.length },
-    ...(scopeId.value === 'pinned' || props.instances.some(instance => instance.pinned) ? [{ id: 'pinned', label: props.t('pinned'), count: matches.filter(instance => instance.pinned).length }] : []),
+    { id: 'all', label: props.t('scopeAll'), count: matches.value.length },
+    ...(scopeId.value === 'pinned' || props.instances.some(instance => instance.pinned) ? [{ id: 'pinned', label: props.t('pinned'), count: matches.value.filter(instance => instance.pinned).length }] : []),
     ...groups.value.map(group => ({ id: `group:${group}`, label: group, count: counts.get(group) ?? 0 })),
   ];
 });
 const searching = computed(() => Boolean(query.value.trim()));
-const shown = computed(() => filterInstances(sorted.value, query.value, scope.value));
+const shown = computed(() => scope.value.kind === 'all' ? matches.value : filterInstances(matches.value, '', scope.value));
 // The list has a group column, so only the cover grid is cut into group sections.
 const sections = computed(() => scope.value.kind === 'all' && !searching.value && !props.compact && groups.value.length ? groupSections(shown.value, props.locale) : [{ group: '', items: shown.value }]);
 const order = computed(() => sections.value.flatMap(section => section.items));
+const visibleIds = computed(() => new Set(shown.value.map(instance => instance.id)));
+const gridEntries = computed(() => {
+  const grouped = scope.value.kind === 'all' && !searching.value && groups.value.length;
+  const allSections = grouped ? groupSections(sorted.value, props.locale) : [{ group: '', items: sorted.value }];
+  return allSections.flatMap(section => [
+    ...(grouped && allSections.length > 1 ? [{ key: `group:${section.group}`, group: section.group, count: section.items.length }] : []),
+    ...section.items.map(instance => ({ key: `instance:${instance.id}`, instance })),
+  ]);
+});
+const nearby = shallowRef(new Set<string>());
+const windowCovers = computed(() => props.instances.length > 100 && typeof IntersectionObserver !== 'undefined');
+let observer: IntersectionObserver | undefined;
+const vObserveCard: Directive<HTMLElement> = {
+  mounted(element) {
+    if (typeof IntersectionObserver === 'undefined') return;
+    observer ??= new IntersectionObserver(entries => {
+      if (!windowCovers.value || !root.value?.getClientRects().length) return;
+      const next = new Set(nearby.value);
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.id!;
+        if (entry.isIntersecting) next.add(id);
+        else if (visibleIds.value.has(id)) next.delete(id);
+      }
+      nearby.value = next;
+    }, { root: element.closest('.page-scroll'), rootMargin: '1000px 0px' });
+    observer.observe(element);
+  },
+  unmounted(element) {
+    observer?.unobserve(element);
+    const id = element.dataset.id!;
+    if (nearby.value.has(id)) {
+      const next = new Set(nearby.value);
+      next.delete(id);
+      nearby.value = next;
+    }
+  },
+};
+let scroller: HTMLElement | null = null;
+let lastScroll = 0;
+function revealViewport() {
+  if (!scroller || props.compact || props.instances.length <= 100) return;
+  const bounds = scroller.getBoundingClientRect();
+  const next = new Set(nearby.value);
+  for (const card of root.value!.querySelectorAll<HTMLElement>('.instance-card')) {
+    const id = card.dataset.id!;
+    if (!visibleIds.value.has(id) || next.has(id)) continue;
+    const box = card.getBoundingClientRect();
+    if (!box.width || !box.height) continue;
+    if (box.bottom > bounds.top && box.top < bounds.bottom) next.add(id);
+  }
+  if (next.size !== nearby.value.size) nearby.value = next;
+}
+function scrolled() {
+  if (!scroller) return;
+  const delta = Math.abs(scroller.scrollTop - lastScroll);
+  lastScroll = scroller.scrollTop;
+  if (delta > 400) revealViewport();
+}
+onMounted(() => {
+  scroller = root.value?.closest<HTMLElement>('.page-scroll') ?? null;
+  scroller?.addEventListener('scroll', scrolled, { passive: true });
+  window.addEventListener('resize', revealViewport);
+});
+onBeforeUnmount(() => {
+  observer?.disconnect();
+  scroller?.removeEventListener('scroll', scrolled);
+  scroller = null;
+  window.removeEventListener('resize', revealViewport);
+});
+watch([shown, () => props.sort, () => props.compact], async () => { await nextTick(); revealViewport(); }, { flush: 'post' });
+function reveal(id: string) { nearby.value = new Set([...nearby.value, id]); }
+const firstCards = computed(() => new Set(order.value.slice(0, 30).map(instance => instance.id)));
+function deferred(id: string) {
+  return windowCovers.value && (!visibleIds.value.has(id) || (shown.value.length > 30 && !nearby.value.has(id) && !firstCards.value.has(id) && tabStop.value !== id));
+}
 const continued = computed(() => {
   if (searching.value || scope.value.kind !== 'all' || props.instances.length < 2) return undefined;
   const candidates = props.instances.filter(instance => instance.running || (instance.lastLaunch && instance.canLaunch && !instance.broken));
@@ -95,7 +171,7 @@ function keydown(event: KeyboardEvent) {
   }
   if (event.altKey || event.ctrlKey || event.metaKey || !['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
   event.preventDefault();
-  const items = [...root.value!.querySelectorAll<HTMLElement>('.instance-item')];
+  const items = [...root.value!.querySelectorAll<HTMLElement>('.instance-item')].filter(item => item.getClientRects().length);
   const next = neighbour(items, items.indexOf(item), event.key);
   if (!next) return;
   activeId.value = next.dataset.id!;
@@ -121,8 +197,15 @@ function neighbour(items: HTMLElement[], index: number, key: string): HTMLElemen
 }
 function focusSearch() { searchInput.value?.focus(); searchInput.value?.select(); }
 function focusActive() {
-  const item = root.value?.querySelector<HTMLElement>(`.instance-item[data-id="${CSS.escape(activeId.value)}"]`);
-  (selectOf(item) ?? document.getElementById('page'))?.focus({ preventScroll: true });
+  const candidates = [activeId.value, tabStop.value].filter((id): id is string => Boolean(id));
+  for (const id of candidates) {
+    const item = root.value?.querySelector<HTMLElement>(`.instance-item[data-id="${CSS.escape(id)}"]`);
+    if (item && item.getClientRects().length) {
+      selectOf(item)?.focus({ preventScroll: true });
+      return;
+    }
+  }
+  document.getElementById('page')?.focus({ preventScroll: true });
 }
 defineExpose({ focusSearch, focusActive });
 </script>
@@ -159,16 +242,23 @@ defineExpose({ focusSearch, focusActive });
         <EmptyState v-if="!shown.length" class="library-no-results" :title="t('noResults')" :body="searching ? t('noResultsFor').replace('{query}', query.trim()) : t('noPinned')">
           <button type="button" class="button clear-filters" @click="clearFilters">{{ t('clearFilters') }}</button>
         </EmptyState>
-        <template v-else>
-          <div v-if="compact" class="list-head" aria-hidden="true"><span class="cell-name">{{ t('name') }}</span><span class="cell cell-group">{{ t('group') }}</span><span class="cell cell-version">{{ t('minecraft') }}</span><span class="cell cell-loader">{{ t('loaderColumn') }}</span><span class="cell cell-played">{{ t('lastPlayed') }}</span><span class="cell cell-time">{{ t('playTime') }}</span></div>
+        <template v-if="compact && shown.length">
+          <div class="list-head" aria-hidden="true"><span class="cell-name">{{ t('name') }}</span><span class="cell cell-group">{{ t('group') }}</span><span class="cell cell-version">{{ t('minecraft') }}</span><span class="cell cell-loader">{{ t('loaderColumn') }}</span><span class="cell cell-played">{{ t('lastPlayed') }}</span><span class="cell cell-time">{{ t('playTime') }}</span></div>
           <section v-for="section in sections" :key="section.group" class="library-section">
             <h2 v-if="sections.length > 1">{{ section.group || t('noGroup') }}<span>{{ section.items.length }}</span></h2>
-            <ul :class="[compact ? 'list' : 'cards', { 'is-few': instances.length <= 3 }]">
-              <template v-if="compact"><InstanceRow v-for="instance in section.items" :key="instance.id" :instance="instance" :locale="locale" :tabbable="tabStop === instance.id" :t="t" @open="open(instance.id)" @play="emit('play', instance.id)" @stop="emit('stop', instance.id)" @pin="emit('pin', instance)" @menu="button => openMenu(instance, button)" /></template>
-              <template v-else><InstanceCard v-for="instance in section.items" :key="instance.id" :instance="instance" :sort="sort" :locale="locale" :tabbable="tabStop === instance.id" :t="t" @open="open(instance.id)" @play="emit('play', instance.id)" @stop="emit('stop', instance.id)" @pin="emit('pin', instance)" @menu="button => openMenu(instance, button)" /></template>
+            <ul class="list">
+              <InstanceRow v-for="instance in section.items" :key="instance.id" :instance="instance" :locale="locale" :tabbable="tabStop === instance.id" :t="t" @open="open(instance.id)" @play="emit('play', instance.id)" @stop="emit('stop', instance.id)" @pin="emit('pin', instance)" @menu="button => openMenu(instance, button)" />
             </ul>
           </section>
         </template>
+        <section v-if="!compact" v-show="shown.length" class="library-section">
+          <ul class="cards" :class="{ 'is-few': instances.length <= 3 }">
+            <template v-for="entry in gridEntries" :key="entry.key">
+              <li v-if="'group' in entry" class="grid-heading"><h2>{{ entry.group || t('noGroup') }}<span>{{ entry.count }}</span></h2></li>
+              <InstanceCard v-else v-show="visibleIds.has(entry.instance.id)" v-observe-card :instance="entry.instance" :sort="sort" :locale="locale" :tabbable="tabStop === entry.instance.id" :deferred="deferred(entry.instance.id)" :t="t" @reveal="reveal(entry.instance.id)" @open="open(entry.instance.id)" @play="emit('play', entry.instance.id)" @stop="emit('stop', entry.instance.id)" @pin="emit('pin', entry.instance)" @menu="button => openMenu(entry.instance, button)" />
+            </template>
+          </ul>
+        </section>
       </div>
       <p v-if="totalPlaytime && instances.length > 1 && scope.kind === 'all' && !searching" class="library-playtime">{{ t('allInstancesPlaytime') }}: <strong>{{ formatPlaytime(totalPlaytime, locale) }}</strong></p>
     </template>
@@ -195,6 +285,10 @@ defineExpose({ focusSearch, focusActive });
 /* Cards carry their own 8px padding, so the negative margin lines the artwork up with the toolbar above it. */
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(236px, 15vw, 300px), 1fr)); gap: 12px 8px; margin: 0 -8px; }
 .cards.is-few { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); max-width: 1320px; }
+.grid-heading { grid-column: 1 / -1; padding: 16px 8px 0; }
+.grid-heading:first-child { padding-top: 0; }
+.grid-heading h2 { display: flex; align-items: baseline; gap: 10px; margin-bottom: -6px; font-size: 16px; }
+.grid-heading h2 > span { color: var(--text-muted); font-size: 13px; font-weight: 400; }
 .loading-cards { margin-top: 0; }
 .loading-cards > div { padding: 8px; }
 .loading-cards span { display: block; aspect-ratio: 16 / 9; border-radius: var(--radius-card); background: var(--surface); }

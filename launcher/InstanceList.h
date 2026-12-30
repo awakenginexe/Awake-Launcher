@@ -48,6 +48,7 @@
 
 class QFileSystemWatcher;
 class InstanceTask;
+class INISettingsObject;
 
 using InstanceId = QString;
 using GroupId = QString;
@@ -163,6 +164,7 @@ class InstanceList : public QAbstractListModel {
    signals:
     void dataIsInvalid();
     void instancesChanged();
+    void storageWarning(const QString& message);
     void instanceSelectRequest(QString instanceId);
     void groupsChanged(QSet<QString> groups);
     void removalStarted(QString id, QString name);
@@ -186,7 +188,7 @@ class InstanceList : public QAbstractListModel {
     void loadGroupList();
     void saveGroupList();
     QList<InstanceId> discoverInstances();
-    std::unique_ptr<MinecraftInstance> loadInstance(const InstanceId& id);
+    std::unique_ptr<MinecraftInstance> loadInstance(const InstanceId& id, QList<INISettingsObject*>& pending);
 
     void increaseGroupCount(const QString& group);
     void decreaseGroupCount(const QString& group);

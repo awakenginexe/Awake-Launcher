@@ -120,24 +120,26 @@ QString unquote(QString str)
 bool parseOldFileFormat(QIODevice& device, QSettings::SettingsMap& map)
 {
     QTextStream in(device.readAll());
-    QStringList lines = in.readAll().split('\n');
+    const auto text = in.readAll();
+    if (text.contains(QChar::Null)) return false;
+    QStringList lines = text.split('\n');
     for (int i = 0; i < lines.count(); i++) {
         QString& lineRaw = lines[i];
         // Ignore comments.
-        qsizetype commentIndex = 0;
+        qsizetype commentIndex = -1;
         QString line = lineRaw;
         // Search for comments until no more escaped # are available
         while ((commentIndex = line.indexOf('#', commentIndex + 1)) != -1) {
             if (commentIndex > 0 && line.at(commentIndex - 1) == '\\') {
                 continue;
             }
-            line = line.left(lineRaw.indexOf('#')).trimmed();
+            line.truncate(commentIndex);
         }
 
+        line = line.trimmed();
+        if (line.isEmpty() || line.startsWith(';') || line == "[General]") continue;
         auto eqPos = line.indexOf('=');
-        if (eqPos == -1) {
-            continue;
-        }
+        if (eqPos <= 0) return false;
         QString key = line.left(eqPos).trimmed();
         QString valueStr = line.right(line.length() - eqPos - 1).trimmed();
 
@@ -177,29 +179,33 @@ bool INIFile::loadFile(const QString& fileName)
     QSettings settingsObj{ fileName, QSettings::Format::IniFormat };
     settingsObj.setFallbacksEnabled(false);
 
+    const auto configVersion = settingsObj.value("ConfigVersion");
     if (auto status = settingsObj.status(); status != QSettings::Status::NoError) {
         if (status == QSettings::Status::AccessError) {
             qCritical() << "An access error occurred while loading INI file" << fileName;
         }
-        if (status == QSettings::Status::FormatError) {
+        if (status == QSettings::Status::FormatError && configVersion.isValid()) {
             qCritical() << "A format error occurred while loading INI file" << fileName << "(is the file malformed or corrupted?)";
         }
-        return false;
+        if (status != QSettings::Status::FormatError || configVersion.isValid()) return false;
     }
-    if (!settingsObj.value("ConfigVersion").isValid()) {
+    if (!configVersion.isValid()) {
         QFile file(fileName);
         if (!file.open(QIODevice::ReadOnly)) {
             return false;
         }
         QSettings::SettingsMap map;
-        parseOldFileFormat(file, map);
+        if (!parseOldFileFormat(file, map) || file.error() != QFile::NoError) {
+            qCritical() << "An access error occurred while loading INI file" << fileName;
+            return false;
+        }
         file.close();
         for (auto&& key : map.keys()) {
             auto value = migrateQByteArrayToBase64(key, map.value(key));
             insert(key, value);
         }
         insert("ConfigVersion", "1.3");
-    } else if (settingsObj.value("ConfigVersion").toString() == "1.1") {
+    } else if (configVersion.toString() == "1.1") {
         for (auto&& key : settingsObj.allKeys()) {
             auto value = migrateQByteArrayToBase64(key, settingsObj.value(key));
             if (auto valueStr = value.toString();
@@ -211,7 +217,7 @@ bool INIFile::loadFile(const QString& fileName)
             }
         }
         insert("ConfigVersion", "1.3");
-    } else if (settingsObj.value("ConfigVersion").toString() == "1.2") {
+    } else if (configVersion.toString() == "1.2") {
         for (auto&& key : settingsObj.allKeys()) {
             auto value = migrateQByteArrayToBase64(key, settingsObj.value(key));
             insert(key, value);
@@ -222,7 +228,7 @@ bool INIFile::loadFile(const QString& fileName)
             insert(key, settingsObj.value(key));
         }
     }
-    return true;
+    return !configVersion.isValid() || settingsObj.status() == QSettings::NoError;
 }
 
 bool INIFile::loadFile(const QByteArray& data)

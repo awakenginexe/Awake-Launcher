@@ -9,6 +9,7 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
@@ -73,6 +74,11 @@ bool keeperFinished(const QString& registry)
 class AwakeTransactionsTest : public QObject {
     Q_OBJECT
    private slots:
+    void testCoordinationIsIsolated()
+    {
+        QCOMPARE(coordinationBasePath(), QFileInfo(QDir::tempPath()).canonicalFilePath() + "/AwakeSharedCore-test");
+        QVERIFY(storageAccessIsPrivate(privateCoordinationBase()));
+    }
     void managedOverrideLifecycle_data()
     {
         QTest::addColumn<QString>("mode");
@@ -455,6 +461,7 @@ class AwakeTransactionsTest : public QObject {
         QVERIFY(engine.apply(id, plan["planDigest"].toString(), baseline, {}).contains("error"));
         auto lease = leaseFor(root); QVERIFY(lease);
         const auto outcome = engine.apply(id, plan["planDigest"].toString(), baseline, lease);
+        QVERIFY2(outcome.contains("result"), qPrintable(QJsonDocument(outcome).toJson(QJsonDocument::Compact)));
         QCOMPARE(outcome["result"].toObject()["state"].toString(), QString("verifying"));
         QVERIFY(!outcome["result"].toObject()["terminal"].toBool());
         QCOMPARE(engine.complete(id, lease)["result"].toObject()["state"].toString(), QString("completed"));
@@ -673,6 +680,7 @@ class AwakeTransactionsTest : public QObject {
 };
 int main(int argc, char** argv)
 {
+    QStandardPaths::setTestModeEnabled(true);
     const auto keeper = GameProcessGroup::runKeeper(argc, argv);
     if (keeper >= 0) return keeper;
     QCoreApplication app(argc, argv);

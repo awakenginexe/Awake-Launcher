@@ -86,7 +86,7 @@ private:
     void discoverGpuHardware();
     QVariantMap cachedGpuSettings() const;
     void observeInstances();
-    QString iconUrl(MinecraftInstance* instance);
+    QString iconUrl(const QString& key);
     QPointer<Assets> m_assets;
     PackCatalog* m_packCatalog = nullptr;
     ModCatalog* m_modCatalog = nullptr;
@@ -102,7 +102,7 @@ private:
     Select m_select;
     Action m_action;
     QSet<MinecraftInstance*> m_observed;
-    QHash<QString, QPair<QString, QString>> m_icons;
+    QHash<QString, QString> m_icons;
     QTimer* m_playtimeTimer = nullptr;
     bool m_stateScheduled = false;
     bool m_active = true;

@@ -224,7 +224,7 @@ void BlockedModsDialog::addDownloadFolder()
 {
     QString dir =
         QFileDialog::getExistingDirectory(this, tr("Choose the folder containing your downloaded files"),
-                                          QStandardPaths::writableLocation(QStandardPaths::DownloadLocation), QFileDialog::ShowDirsOnly);
+                                          systemDownloads(), QFileDialog::ShowDirsOnly);
     if (dir.isEmpty())
         return;
     qDebug() << "[Blocked Mods Dialog] Adding watch path:" << dir;
@@ -272,6 +272,13 @@ void BlockedModsDialog::directoryChanged(const QString& path)
     update();
 }
 
+QString BlockedModsDialog::systemDownloads()
+{
+    // Qt test mode leaves the real Windows Downloads directory unchanged.
+    return QStandardPaths::isTestModeEnabled() ? QDir(APPLICATION->dataRoot()).filePath("test-downloads")
+                                               : QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+}
+
 /// @brief add the user downloads folder and the global mods folder to the filesystem watcher
 void BlockedModsDialog::setupWatch()
 {
@@ -279,7 +286,7 @@ void BlockedModsDialog::setupWatch()
     const QString modsFolder = APPLICATION->settings()->get("CentralModsDir").toString();
     const bool downloadsFolderWatchRecursive = APPLICATION->settings()->get("DownloadsDirWatchRecursive").toBool();
     watchPath(downloadsFolder, downloadsFolderWatchRecursive);
-    watchPath(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
+    watchPath(systemDownloads());
     watchPath(modsFolder, true);
 }
 

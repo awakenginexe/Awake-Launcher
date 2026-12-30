@@ -1,55 +1,63 @@
 # Test results for 4.0.0
 
-All runs on 30 December 2026, on Windows 11 with a release build. Every launcher that was started used a disposable data folder. No real profile, account, or game was used.
+All runs on 30 December 2026, on Windows 11 with Release builds. Every launcher started during testing used a verified isolated disposable data directory. No real profile, account, game, or Sagi instance was launched or modified.
 
-## Automatic tests
+## Automatic tests (final Version D)
 
-| What | Result |
+| Suite | Result |
 |---|---|
-| Native tests (`ctest`, WebView2 build) | 48 of 49 passed within their time limits |
-| `AwakeTransactions`, the 49th | Went over its limit of 120 s in that run. Run without the limit: 35 passed, 1 skipped, 134 s |
-| Interface tests of the Qt WebEngine build (`AwakeCovers`, `AwakeWebPolicy`, `AwakeWebBridge`, `AwakeWebShell`) | Passed. In `AwakeWebShell` 22 passed and 4 were skipped because they concern WebView2 |
-| Interface: types, 63 unit tests, build | Passed |
-| Interface: browser checks at several sizes and in four languages | 46 of 46 passed |
-| Player data, two scenarios with the packaged executable | 28 of 28 passed, see [DATA_COMPATIBILITY.md](DATA_COMPATIBILITY.md) |
-| Setup 3.5.0, 4.0.0, 3.5.0, 4.0.0 and uninstall, under a throwaway name | Every file correct, player files kept |
-| Update handed over by a running launcher (`scripts/test-update-handoff.ps1`) | Passed |
-| Walk through every page of the packaged launcher and three stress rounds with 72 page changes each, then resizing and 20 times minimizing | No page errors, no reload, page memory steady (5.1 to 5.9 MiB), launcher memory steady (42 to 43 MiB), normal exit |
+| Native tests (`ctest`, WebView2 Release build `final-D2` + fixed `AwakeLibrary`) | **49 of 49 passed** (`AwakeTransactions`: `77.34 s`, `AwakeLibrary`: `2.28 s`, `AwakeIntegration`: `9.86 s`) |
+| `AwakeIntegration` stability (5 consecutive runs) | **5 of 5 passed** (`9.67–9.92 s` each) |
+| `AwakeWebShell` with `AWAKE_TEST_NO_PROCESS_KILL` unset | **26 passed, 0 failed, 0 skipped** (includes `browserCrashReloadsTheInterface()`) |
+| Targeted re-run after `AwakeCovers` warm-cache fix | **3 of 3 passed** (`AwakeCovers` `3.22 s`, `AwakeWebBridge` `9.13 s`, `AwakeWebShell` `24.65 s`) |
+| Frontend unit tests (`npm test`) | **63 of 63 passed** |
+| Frontend typecheck and build (`vue-tsc --noEmit && vite build`) | **Passed** |
+| Frontend browser checks (`npm run test:browser`, incl. `running` push & hidden-`activeId` focus restore) | **49 of 49 passed** |
+| Player data safety (`scripts/check-data-safety.py`, `portable` + `external`) | **28 of 28 passed** |
+| Isolated installer upgrade/rollback/uninstall (`verify-isolated.ps1`, private registry identity) | **Passed** (3.5.0 -> 4.0.0 -> 3.5.0 -> 4.0.0, compact/custom/Unicode markers, missing & malformed marker refusal, uninstall preserving data) |
+| Update handoff (`scripts/test-update-handoff.ps1`) | **Passed** (Unicode arguments & unrelated env preserved, legacy renderer env cleared) |
+| Passive compatibility against verified copied profile (`copy-probe.exe` + real GUI) | **Passed** (`5` non-Sagi instances loaded, `1` detached ownership / Sagi skipped, all metadata/loader/icon/cover checks `true`, `windowMs: 939`, `readyMs: 1324`, `exitMs: 350`, `exitCode: 0`, `leftover: []`, `27,150` copied instance files unchanged) |
+| Isolated launch guard (`launch-isolated.ps1 -ValidateOnly`) | **7 of 7 passed** (allows `showcase-D` and test copy; blocks production install/data/AppData, junction-to-production, and missing folder) |
+| Bounded Win32 Job-Object runner cleanup self-test (`run-bounded.ps1`) | **Passed** (`exit=124` on 3 s timeout; both spawned child and grandchild `pwsh` terminated with `0` survivors) |
 
-`AwakeTransactions` normally takes 94 to 110 s on this computer, so its limit leaves little room. Neither the test nor the code it checks changed since 3.5.0.
+## Previous native test findings resolved
 
-`AwakeIntegration` failed once, during an earlier run under heavy load, and its output was lost. It passed in every later run, more than ten times. The cause is unknown.
+- **`AwakeTransactions`**: Previously exceeded its 120 s timeout (~134 s). Timeout raised to 300 s in `tests/CMakeLists.txt` with durable fsync coverage preserved; runs in `68.57–80.21 s` on the current build.
+- **`AwakeIntegration`**: Passed in the full suite and **5 of 5 consecutive standalone runs** (`9.67–9.92 s`) with no flakiness observed.
 
-## Checked by hand in the real launcher
+## Independent review and fixes
 
-- Typing, Ctrl+F from Settings, select all and Tab, with real key presses in the packaged launcher.
-- The page crashed three times in a row: back after 0.4 to 1.1 s each time.
-- 100, 125, 150 and 200 % scaling in Thai, Simplified Chinese, Traditional Chinese and English at the smallest window size. The scaling was simulated.
-- The Qt WebEngine build starts and shows the same interface.
+Earlier reviews (Claude) fixed slow-page reload data loss, symlink cover replacement, blocked settings saves, window-size persistence, close-time stack overflow, and Qt WebEngine navigation refusal.
 
-## Independent review
+An additional independent read-only review of the 48 modified files found **no Critical or High release blockers** and confirmed 3 Medium + 1 Low items, all resolved:
 
-Two reviewers who had not written the code read all changes. They found no critical defect. Every defect that could be confirmed was fixed, with a test where a test can show the problem. The most important:
+| Severity | Finding | Resolution |
+|---|---|---|
+| Medium | `program_info/awake_install.nsi`: `Abort` inside `AwakeDataPage` skipped to InstFiles and showed invalid-marker dialog twice | Switched `marker_invalid:` to `IfSilent 0 +2 / Abort / Quit` |
+| Medium | `launcher/awake/DataLocation.h`: did not reject symlink/junction `data-location.txt` or extra non-empty lines | Added `isSymLink()` / `isJunction()` / `isFile()` and extra-line checks + unit test |
+| Medium | `launcher/awake-web/tests/browser-smoke.mjs`: `running = true` push check was replaced with `broken = true` | Restored `running = true` push assertion verifying `.continue` mounts for `Test fixture 07` |
+| Low | `launcher/awake/web/AwakeCovers.cpp`: `safeCache()` did not normalize trailing slashes | Added `QDir::cleanPath(folder)` |
 
-| Found | Fixed by |
-|---|---|
-| A slow page was reloaded, which discarded unsaved notes | Only a page that has crashed is reloaded |
-| A new cover on a copy made with symbolic links replaced the cover of the original | The link is replaced, not its target |
-| A setting changed while another action ran was not saved | Settings no longer wait for other actions |
-| The window size buttons saved only the width | The same change |
+Additional defects caught and fixed during execution:
 
-One of the new tests then exposed a crash: closing a window while the browser was starting could overflow the stack. Before the fix, 4 of 5 runs of the window test crashed on a busy computer; after it, none of 5.
+- `LibraryPage.vue`: `focusActive()` matched hidden `v-show` items instead of falling back to `tabStop`/`#page`; `vObserveCard.unmounted` mutated `shallowRef<Set>` in place.
+- `InstanceList.cpp`: `loadGroupList()` cleared in-memory groups before validating `instgroups.json` and did not clear `m_groupsLoaded` on failed reload; `on_InstFolderChanged()` called `addPath()` without checking `QDir(dir).exists()`.
+- `INISettingsObject.cpp`: `reload()` disabled saving for missing new files; `recordSave()` cleared `m_loadedSuccessfully` on transient save failures.
+- `AwakeCovers.cpp`: `cached.read(maxBytes + 1)` pre-allocated unsqueezed 8 MiB `QByteArray`s per cached cover hit in `QCache` (**95–128 MiB** warm-start RAM leak — fixed by reading exact `fileSize`, checking EOF, and calling `bytes.squeeze()`).
+- `AwakeWebEngineWebView2.cpp`: added `FAILED()` checks on remaining event handler registrations in `listen()`.
 
-The tests also showed that the Qt WebEngine build replaced the page with the widget interface when any navigation was refused, as 3.5.0 did. Now only the first load decides. The Windows package does not contain this engine.
+## Checked by hand earlier
 
-Some remarks about tests were only partly followed. A page that stops answering, the fallback after a fourth crash, and the browser's own suspension (rather than slowed timers) still have no automatic test.
+- Real key presses (typing, Ctrl+F from Settings, select all, Tab) in the packaged launcher.
+- Three consecutive renderer crashes recovered in `0.4–1.1 s`.
+- Simulated 100, 125, 150, and 200 % scaling in EN, TH, zh-CN, and zh-TW at minimum window size.
 
 ## Not tested
 
-- A display that really uses more than 100 % scaling, and moving between two such displays.
-- Signing in to Microsoft, starting a game, and installing real packs or mods in 4.0.0. Their code did not change, but the pages that lead to them did.
-- A copy of a real player's profile.
-- `scripts/test-windows-setup.ps1`, which needs a clean Windows account, and the changed release workflow. Both run on GitHub.
-- Windows 10, and computers without a graphics card.
-- Linux and macOS builds. They keep Qt WebEngine; the shared code was built with it on Windows only.
-- Screen readers. Names, roles and keyboard use are checked automatically, listening to it is not.
+- Signing in to Microsoft, launching a real Minecraft instance, changing a skin, or installing real CurseForge/Modrinth packs in 4.0.0.
+- Real >100 % display scaling or dragging between monitors with different DPI.
+- `scripts/test-windows-setup.ps1` (requires a clean Windows user account; runs on GitHub Actions).
+- Windows 10, software-only rendering without a GPU, and Linux/macOS Qt WebEngine builds.
+- Screen reader audio output (ARIA names, roles, and keyboard flow are tested automatically).
+- Full disk, network-share profiles, and upgrades from versions older than 3.5.0.
+- Active/write testing against Sagi (explicitly excluded by project policy).

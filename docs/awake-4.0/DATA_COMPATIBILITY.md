@@ -12,6 +12,13 @@ Nothing is migrated. 4.0.0 reads and writes the same files in the same places an
 
 Original screenshots and icons are only read.
 
+## Data directory discovery and `data-location.txt`
+
+- An installed build reads `<installDir>/data-location.txt` (`normal`, `compact`, or `custom`). If the file is missing on a fresh install, it uses `%APPDATA%\AwakeLauncher`.
+- A standalone executable outside an installed folder (for example a development build copied elsewhere) has no `data-location.txt`, so opening it without `--dir` defaults to `%APPDATA%\AwakeLauncher`. That is expected behavior, not an upgrade regression. Always pass `--dir <isolated-folder>` or use the local launch scripts when testing development builds.
+- In 4.0.0, both `launcher/awake/DataLocation.h` and `program_info/awake_install.nsi` fail closed when `data-location.txt` is unreadable, oversized, a symlink/junction, contains invalid modes/extra lines, or points to a missing/disconnected directory. The launcher refuses to silently replace an unavailable profile with an empty one, and Setup exits with error code `3` instead of overwriting the marker.
+- `Application.cpp`, `AccountList.cpp`, `INISettingsObject.cpp`, `InstanceList.cpp`, and `PackProfile.cpp` likewise refuse to overwrite malformed or unreadable user files (`awakelauncher.cfg`, `playtime.cfg`, `accounts.json`, `instgroups.json`, `instance.cfg`, `mmc-pack.json`) after a failed read.
+
 ## Going back to 3.5.0
 
 Install 3.5.0 over 4.0.0, or start the old portable version on the same data. It ignores the new files. Automatic checks of both directions are described below.

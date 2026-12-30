@@ -304,7 +304,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
         view->setSelectionMode(QAbstractItemView::SingleSelection);
         // FIXME: leaks ListViewDelegate
         auto delegate = new Awake::LibraryDelegate(this);
-        delegate->bindMetadata(APPLICATION->instances());
+        if (!m_webMode) delegate->bindMetadata(APPLICATION->instances());
         view->setItemDelegate(delegate);
         view->setFrameShape(QFrame::NoFrame);
         // do not show ugly blue border on the mac
@@ -338,7 +338,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 
         proxymodel = new InstanceProxyModel(this);
         proxymodel->setSourceModel(APPLICATION->instances());
-        proxymodel->sort(0);
+        if (!m_webMode) proxymodel->sort(0);
         connect(proxymodel, &InstanceProxyModel::dataChanged, this, &MainWindow::instanceDataChanged);
 
         view->setModel(proxymodel);
@@ -571,7 +571,10 @@ void MainWindow::showWidgetFrontend(const QString& reason)
     m_webShell->hide();
     setMinimumSize(900, 620);
     const bool compact = APPLICATION->settings()->get("AwakeCompactLibrary").toBool();
-    if (auto* delegate = dynamic_cast<Awake::LibraryDelegate*>(view->itemDelegate())) delegate->setCompact(compact);
+    if (auto* delegate = dynamic_cast<Awake::LibraryDelegate*>(view->itemDelegate())) {
+        delegate->bindMetadata(APPLICATION->instances());
+        delegate->setCompact(compact);
+    }
     view->setCompact(compact);
     m_library->setViewMode(compact);
     m_library->setSortMode(APPLICATION->settings()->get("InstSortMode").toString());

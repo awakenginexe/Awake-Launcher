@@ -77,6 +77,9 @@ Result<QByteArray> read(const QString& filename);
  */
 bool updateTimestamp(const QString& filename);
 
+// A failed lookup can also mean access denied or an unavailable drive.
+bool isFileMissing(const QString& path);
+
 /**
  * Creates all the folders in a path for the specified path
  * last segment of the path is treated as a file name and is ignored!

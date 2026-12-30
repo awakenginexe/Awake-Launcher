@@ -91,9 +91,12 @@ void Transport::hello(double id)
 void Transport::call(const QJsonObject& message)
 {
     const auto id = message.value("id").toDouble();
+    if (id <= 0 || id > 9007199254740991.0 || id != std::floor(id))
+        return reply(id, "error", "code", "arguments");
     if (!(id > m_lastId)) return reply(id, "error", "code", "duplicate");
     m_lastId = id;
     if (!m_bridge) return reply(id, "error", "code", "closed");
+    if (!message.value("method").isString() || !message.value("args").isArray()) return reply(id, "error", "code", "arguments");
     const auto name = message.value("method").toString().toLatin1();
     const auto args = message.value("args").toArray();
     for (const auto& method : bridgeMethods(QMetaMethod::Method)) {
@@ -114,9 +117,11 @@ void Transport::call(const QJsonObject& message)
         const auto session = m_session;
         const QPointer<Transport> self(this);
         const auto returned = method.returnType() == QMetaType::Void ? QGenericReturnArgument() : QGenericReturnArgument("QVariantMap", &result);
-        method.invoke(m_bridge, Qt::DirectConnection, returned, passed[0], passed[1], passed[2], passed[3], passed[4], passed[5]);
+        const auto invoked = method.invoke(m_bridge, Qt::DirectConnection, returned, passed[0], passed[1], passed[2], passed[3], passed[4], passed[5]);
         // The call can close the web interface, or show a dialog during which the page reloads.
-        if (self && m_session == session) reply(id, "result", "value", QJsonObject::fromVariantMap(result));
+        if (!self || m_session != session) return;
+        if (!invoked) return reply(id, "error", "code", "method");
+        reply(id, "result", "value", QJsonObject::fromVariantMap(result));
         return;
     }
     qWarning() << "Awake frontend call rejected: unknown method or argument count";

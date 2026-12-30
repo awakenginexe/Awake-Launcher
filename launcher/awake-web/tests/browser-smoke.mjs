@@ -36,7 +36,7 @@ async function settings(page, tab) {
   await go(page, 'settings');
   await page.locator(`.settings-tab-btn[data-tab=${tab}]`).click();
 }
-const cards = page => page.locator('.instance-item').evaluateAll(items => items.map(item => item.dataset.id));
+const cards = page => page.locator('.instance-item:visible').evaluateAll(items => items.map(item => item.dataset.id));
 const activeCard = page => page.evaluate(() => document.activeElement?.closest('.instance-item')?.dataset.id);
 const instance = (id, extra = {}) => ({ id, name: id, group: '', minecraftVersion: '1.21.1', loader: 'Fabric', loaderVersion: '0.16.9', iconUrl: '', pinned: false, canLaunch: true, running: false, broken: false, lastLaunch: 0, lastTimePlayed: 0, totalTimePlayed: 0, coverUrl: '', customCover: false, ...extra });
 const coverUrl = seed => `awake://ui/covers/${String(seed).padStart(32, '0')}-1`;
@@ -97,15 +97,34 @@ check('five hundred instances render, search and scroll quickly', { query: 'coun
   });
   assert.ok(Math.max(...milliseconds) < 400, `Search took ${milliseconds.map(Math.round)} ms`);
   assert.equal(await page.locator('.instance-card').count(), 500);
+  await page.evaluate(() => new Promise(done => {
+    let quiet = 0;
+    const observer = new MutationObserver(() => { quiet = 0; });
+    observer.observe(document.querySelector('#library-items'), { subtree: true, childList: true, attributes: true });
+    const frame = () => { if (++quiet >= 3) { observer.disconnect(); done(); } else requestAnimationFrame(frame); };
+    requestAnimationFrame(frame);
+  }));
   const push = await page.evaluate(() => {
     const { host, state } = window.__nativeTest;
     const changed = new Set(), observer = new MutationObserver(records => records.forEach(record => changed.add(record.target.parentElement?.closest('.instance-item')?.dataset.id ?? record.target.dataset?.id)));
     observer.observe(document.querySelector('#library-items'), { subtree: true, childList: true, attributes: true });
-    state.instances[7].running = true;
+    state.instances[7].broken = true;
     host.stateChanged.emit(structuredClone(state));
     return new Promise(done => setTimeout(() => { observer.disconnect(); done([...changed]); }, 50));
   });
   assert.deepEqual(push, ['fixture-7'], 'A push touches only the card that changed');
+  const runningPush = await page.evaluate(async () => {
+    const { host, state } = window.__nativeTest;
+    state.instances[7].running = true;
+    host.stateChanged.emit(structuredClone(state));
+    await new Promise(done => setTimeout(done, 50));
+    return {
+      bandName: document.querySelector('.continue')?.textContent ?? '',
+      cardText: document.querySelector('.instance-item[data-id="fixture-7"]')?.textContent ?? '',
+    };
+  });
+  assert.ok(runningPush.bandName.includes('Test fixture 07'), `Expected continue band for fixture-7, got: ${runningPush.bandName}`);
+  assert.ok(runningPush.cardText.length > 0, 'Expected fixture-7 card to stay rendered while running');
 });
 
 check('groups are sections, and tabs and the search narrow them', {}, async page => {
@@ -113,13 +132,13 @@ check('groups are sections, and tabs and the search narrow them', {}, async page
   assert.deepEqual(await headings(), ['Test group25', 'No group25']);
   assert.deepEqual((await cards(page)).slice(0, 2), ['fixture-1', 'fixture-3']);
   await page.locator('.library-scopes [data-tab="group:Test group"]').click();
-  assert.equal(await page.locator('.instance-item').count(), 25);
+  assert.equal(await page.locator('.instance-item:visible').count(), 25);
   assert.deepEqual(await headings(), []);
   await page.locator('.library-scopes [data-tab="all"]').click();
   await page.keyboard.press('Control+f');
   await focused(page, '#instance-search');
   await page.keyboard.type('fixture 4');
-  assert.equal(await page.locator('.instance-item').count(), 10);
+  assert.equal(await page.locator('.instance-item:visible').count(), 10);
   assert.deepEqual(await page.locator('.library-scopes .tab-count').allTextContents(), ['10', '5']);
   await page.keyboard.type('zzz');
   await page.locator('.library-no-results .clear-filters').click();
@@ -133,6 +152,107 @@ check('groups are sections, and tabs and the search narrow them', {}, async page
   await page.keyboard.press('Control+f');
   await pageIs(page, 'library');
   await focused(page, '#instance-search');
+});
+
+check('search keeps cards and keyboard navigation correct across filters', { query: 'count=50' }, async page => {
+  await page.evaluate(() => { window.__firstCard = document.querySelector('.instance-item[data-id="fixture-1"]'); });
+  await page.locator('#instance-search').fill('fixture 4');
+  assert.deepEqual(await cards(page), Array.from({ length: 10 }, (_, i) => `fixture-${40 + i}`));
+  await page.locator('.instance-item:visible .instance-select').first().focus();
+  await page.keyboard.press('End');
+  assert.equal(await activeCard(page), 'fixture-49');
+  await page.locator('#instance-search').fill('');
+  assert.equal(await page.evaluate(() => window.__firstCard === document.querySelector('.instance-item[data-id="fixture-1"]')), true);
+  await page.locator('.library-scopes [data-tab="group:Test group"]').click();
+  await page.locator('#instance-search').fill('fixture 4');
+  assert.deepEqual(await cards(page), ['fixture-41', 'fixture-43', 'fixture-45', 'fixture-47', 'fixture-49']);
+  await page.locator('#instance-search').fill('no match');
+  assert.equal(await cards(page).then(items => items.length), 0);
+  await page.locator('.clear-filters').click();
+  assert.equal(await cards(page).then(items => items.length), 50);
+  await page.locator('#instance-search').fill('fixture 4');
+  await page.locator('.instance-item:visible .instance-select').first().focus();
+  await page.keyboard.press('End');
+  assert.equal(await activeCard(page), 'fixture-49');
+  await page.locator('#instance-search').fill('fixture 10');
+  await page.locator('.rail-item[data-page="settings"]').click();
+  await pageIs(page, 'settings');
+  await page.locator('.rail-item[data-page="library"]').click();
+  await pageIs(page, 'library');
+  await focused(page, '.instance-item[data-id="fixture-10"] .instance-select');
+  await page.locator('#instance-search').fill('');
+});
+
+check('Thai search and pinned groups follow live updates', { init: { __state: { locale: 'th', instances: [
+  instance('one', { name: 'บ้านต้นไม้', group: 'เพื่อน', pinned: true }),
+  instance('two', { name: 'บ้านริมทะเล', group: 'เพื่อน' }),
+  instance('three', { name: 'บ้านภูเขา', group: 'อื่น' }),
+] } } }, async page => {
+  await page.locator('#instance-search').fill('บ้าน');
+  await page.locator('.library-scopes [data-tab=pinned]').click();
+  assert.deepEqual(await cards(page), ['one']);
+  await change(page, ({ state }) => { state.instances[1].pinned = true; });
+  assert.deepEqual(await cards(page), ['one', 'two']);
+  await page.locator('.library-scopes [data-tab="group:เพื่อน"]').click();
+  await page.locator('#instance-search').fill('ทะเล');
+  assert.deepEqual(await cards(page), ['two']);
+  await page.locator('.instance-item:visible .instance-select').focus();
+  await page.keyboard.press('Shift+F10');
+  await page.locator('.action-menu').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await activeCard(page), 'two');
+});
+
+check('large grid keeps offscreen cards lightweight and reveals keyboard targets', { query: 'count=500', alone: true }, async page => {
+  await page.waitForFunction(() => document.querySelectorAll('.instance-card .cover-fallback').length < 100);
+  const offscreenId = await page.locator('.instance-card:not(:has(.cover-fallback))').last().getAttribute('data-id');
+  const offscreen = page.locator(`.instance-card[data-id="${offscreenId}"]`);
+  const offscreenMenu = offscreen.locator('.card-more');
+  assert.ok(await offscreenMenu.getAttribute('aria-label'));
+  await offscreenMenu.focus();
+  await offscreen.locator('.cover-fallback').waitFor();
+  assert.equal(await offscreenMenu.evaluate(button => button === document.activeElement), true);
+  const blanks = await page.evaluate(async () => {
+    const scroller = document.querySelector('.page-scroll');
+    const result = [];
+    for (const part of [.25, .6, 1, 0]) {
+      scroller.scrollTop = scroller.scrollHeight * part;
+      await new Promise(done => requestAnimationFrame(done));
+      const viewport = scroller.getBoundingClientRect();
+      result.push([...document.querySelectorAll('.instance-card')].filter(item => {
+        const box = item.getBoundingClientRect();
+        return box.bottom > viewport.top && box.top < viewport.bottom && !item.querySelector('.cover-fallback');
+      }).length);
+    }
+    return result;
+  });
+  assert.deepEqual(blanks, [0, 0, 0, 0], 'Fast scrolls reveal artwork before the next frame');
+  const first = page.locator('.instance-item:visible .instance-select').first();
+  await first.focus();
+  const lastId = (await cards(page)).at(-1);
+  await page.keyboard.press('End');
+  assert.equal(await activeCard(page), lastId);
+  const last = page.locator(`.instance-item[data-id="${lastId}"]`);
+  await last.locator('.cover-fallback').waitFor();
+  await page.keyboard.press('Tab');
+  assert.equal(await activeCard(page), lastId);
+  assert.equal(await page.evaluate(() => document.activeElement.classList.contains('card-more')), true);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+F10');
+  await page.locator('.action-menu').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await activeCard(page), lastId);
+  await page.locator('#instance-search').fill('fixture 499');
+  assert.deepEqual(await cards(page), ['fixture-499']);
+  await page.locator('.instance-item:visible .cover-fallback').waitFor();
+  await page.locator('#instance-search').fill('');
+  await page.waitForFunction(() => {
+    const scroll = document.querySelector('.page-scroll').getBoundingClientRect();
+    return [...document.querySelectorAll('.instance-card')].filter(item => {
+      const box = item.getBoundingClientRect();
+      return box.bottom > scroll.top && box.top < scroll.bottom;
+    }).every(item => item.querySelector('.cover-fallback'));
+  });
 });
 
 check('arrow keys walk the grid in two dimensions', { query: 'count=14' }, async page => {

@@ -102,15 +102,8 @@ Bridge::Bridge(Assets* assets, Select select, Action action, QObject* parent, Gp
             scheduleState();
     });
     connect(APPLICATION->icons(), &IconList::iconUpdated, this, [this](const QString& key) {
-        if (!m_active || !m_assets) return;
-        for (auto it = m_icons.begin(); it != m_icons.end();) {
-            if (it.value().first == key) {
-                m_assets->removeImage(it.value().second);
-                it = m_icons.erase(it);
-            } else {
-                ++it;
-            }
-        }
+        if (!m_assets || !m_icons.contains(key)) return;
+        m_assets->removeImage(m_icons.take(key));
         scheduleState();
     });
     observeInstances();
@@ -134,11 +127,8 @@ void Bridge::observeInstances()
         m_observed.insert(instance);
         auto* profile = instance->getPackProfile();
         if (profile) {
-            // The Prism component model is lazily loaded. Load its local list once; snapshot reads only the model.
-            if (profile->rowCount() == 0 && !profile->getCurrentTask()) {
-                if (auto result = profile->reload(Net::Mode::Offline); !result)
-                    qWarning() << "Awake component list could not be loaded:" << instance->id() << result.error();
-            }
+            if (auto result = profile->loadForLibrary(); !result)
+                qWarning() << "Awake component list could not be loaded:" << instance->id() << result.error();
             connect(profile, &QAbstractItemModel::modelReset, this, [this] { scheduleState(); });
             connect(profile, &QAbstractItemModel::dataChanged, this, [this] { scheduleState(); });
             connect(profile, &QAbstractItemModel::rowsInserted, this, [this] { scheduleState(); });
@@ -149,25 +139,24 @@ void Bridge::observeInstances()
             if (!running) m_covers->refresh(instance->id());
             scheduleState();
         });
-        connect(instance, &QObject::destroyed, this, [this, instance] { m_observed.remove(instance); scheduleState(); });
+        connect(instance, &QObject::destroyed, this, [this, instance, id = instance->id()] {
+            m_observed.remove(instance);
+            m_covers->refresh(id);
+            scheduleState();
+        });
     }
 }
 
-QString Bridge::iconUrl(MinecraftInstance* instance)
+QString Bridge::iconUrl(const QString& key)
 {
     if (!m_assets) return {};
-    const auto id = instance->id();
-    const auto key = instance->iconKey();
-    const auto cached = m_icons.value(id);
-    if (cached.first == key && !cached.second.isEmpty())
-        return cached.second;
-    m_assets->removeImage(cached.second);
+    if (auto cached = m_icons.constFind(key); cached != m_icons.cend()) return *cached;
     QByteArray png;
     QBuffer buffer(&png);
     buffer.open(QIODevice::WriteOnly);
     APPLICATION->icons()->getIcon(key).pixmap(64, 64).toImage().save(&buffer, "PNG");
     const auto url = m_assets->putImage(png);
-    m_icons.insert(id, {key, url});
+    if (!url.isEmpty()) m_icons.insert(key, url);
     return url;
 }
 
@@ -176,7 +165,8 @@ QVariantMap Bridge::snapshot()
     QVariantList list;
     auto* instances = APPLICATION->instances();
     const auto pins = APPLICATION->settings()->get("AwakePinnedInstances").toStringList();
-    QSet<QString> liveIds;
+    list.reserve(instances->count());
+    QSet<QString> liveIds, liveIcons;
     bool running = false;
     for (int i = 0; i < instances->count(); ++i) {
         auto* instance = instances->at(i);
@@ -185,7 +175,9 @@ QVariantMap Bridge::snapshot()
         liveIds.insert(data.id);
         data.name = instance->name();
         data.group = instances->getInstanceGroup(data.id);
-        data.iconUrl = iconUrl(instance);
+        const auto icon = instance->iconKey();
+        liveIcons.insert(icon);
+        data.iconUrl = iconUrl(icon);
         const auto cover = m_covers->cover(data.id, instance->instanceRoot(), [instance] { return instance->gameRoot(); });
         data.coverUrl = cover.url;
         data.customCover = cover.custom;
@@ -216,8 +208,8 @@ QVariantMap Bridge::snapshot()
     if (m_active && running) m_playtimeTimer->start();
     else m_playtimeTimer->stop();
     for (auto it = m_icons.begin(); it != m_icons.end();) {
-        if (!liveIds.contains(it.key())) {
-            if (m_assets) m_assets->removeImage(it.value().second);
+        if (!liveIcons.contains(it.key())) {
+            if (m_assets) m_assets->removeImage(it.value());
             it = m_icons.erase(it);
         } else ++it;
     }
@@ -902,12 +894,13 @@ QVariantMap Bridge::instanceCommand(const QString& id, const QString& command, c
 
 void Bridge::frontendReady()
 {
+    // The connected page already subscribed and fetched a complete snapshot before this call.
     emit ready();
-    scheduleState();
 }
 
 void Bridge::setActive(bool active)
 {
+    if (m_active == active) return;
     m_active = active;
     if (active) scheduleState();
     else m_playtimeTimer->stop();

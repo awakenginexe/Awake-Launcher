@@ -5,6 +5,8 @@
 !include "FileFunc.nsh"
 !include "nsDialogs.nsh"
 !include "TextFunc.nsh"
+!include "StrFunc.nsh"
+${Using:StrFunc} StrLoc
 Var AwakeUpdateParent
 Var AwakeUpdateData
 Var AwakeDataMode
@@ -17,6 +19,10 @@ Var AwakeBrowseButton
 Var AwakeDesktopShortcut
 Var AwakeDesktopShortcutWasInstalled
 Var AwakeDesktopCheckbox
+Var AwakeMarkerExists
+Var AwakeMissingData
+Var AwakeOriginalMode
+Var AwakeOriginalPath
 
 Unicode true
 Name "Awake Launcher"
@@ -100,18 +106,115 @@ Function .onInit
 FunctionEnd
 
 Function AwakeLoadDataLocation
+  StrCpy $AwakeMarkerExists 0
+  StrCpy $AwakeMissingData 0
+  StrCpy $AwakeDataMode "normal"
+  StrCpy $AwakeDataPath ""
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\data-location.txt") i.r0 ?e'
+  Pop $1
+  ${If} $0 == -1
+    ${If} $1 == 2
+      Return
+    ${EndIf}
+    ${If} $1 == 3
+      ReadRegStr $2 HKCU "Software\AwakeLauncher" "InstallDir"
+      ${If} $2 != $INSTDIR
+        Return
+      ${EndIf}
+    ${EndIf}
+    Goto marker_invalid
+  ${EndIf}
+  IntOp $1 $0 & 0x410
+  ${If} $1 != 0
+    Goto marker_invalid
+  ${EndIf}
+  StrCpy $AwakeMarkerExists 1
   ClearErrors
   FileOpen $0 "$INSTDIR\data-location.txt" r
-  ${IfNot} ${Errors}
-    FileReadUTF16LE $0 $AwakeDataMode
-    FileReadUTF16LE $0 $AwakeDataPath
+  ${If} ${Errors}
+    Goto marker_invalid
+  ${EndIf}
+  ; Read exactly once. Accept Setup's UTF-16LE BOM and strict UTF-8, including Thai paths.
+  FileSeek $0 0 END $5
+  FileSeek $0 0 SET
+  ${If} $5 < 1
+  ${OrIf} $5 > 3072
     FileClose $0
-    ${TrimNewLines} $AwakeDataMode $AwakeDataMode
-    ${TrimNewLines} $AwakeDataPath $AwakeDataPath
+    Goto marker_invalid
   ${EndIf}
-  ${If} $AwakeDataMode == ""
-    StrCpy $AwakeDataMode "normal"
+  System::Alloc 3074
+  Pop $6
+  System::Call 'kernel32::ReadFile(p r0, p r6, i r5, *i .r1, p 0) i.r2'
+  FileClose $0
+  ${If} $2 == 0
+  ${OrIf} $1 != $5
+    System::Free $6
+    Goto marker_invalid
   ${EndIf}
+  System::Call '*$6(&i2 .r1)'
+  IntOp $1 $1 & 0xffff
+  ${If} $1 == 65279
+    IntOp $2 $5 & 1
+    ${If} $2 != 0
+      System::Free $6
+      Goto marker_invalid
+    ${EndIf}
+    IntOp $2 $5 / 2
+    System::Call '*$6(&w${NSIS_MAX_STRLEN} .r3)'
+  ${Else}
+    System::Call 'kernel32::MultiByteToWideChar(i 65001, i 8, p r6, i r5, w .r3, i ${NSIS_MAX_STRLEN}) i.r2'
+  ${EndIf}
+  System::Free $6
+  StrLen $1 $3
+  ${If} $2 == 0
+  ${OrIf} $2 >= ${NSIS_MAX_STRLEN}
+  ${OrIf} $1 != $2
+    Goto marker_invalid
+  ${EndIf}
+  StrCpy $1 $3 1
+  ${If} $1 == "${U+FEFF}"
+    StrCpy $3 $3 "" 1
+  ${EndIf}
+  ${StrLoc} $4 $3 "$\n" ">"
+  ${If} $4 == ""
+    StrCpy $AwakeDataMode $3
+  ${Else}
+    StrCpy $AwakeDataMode $3 $4
+    IntOp $4 $4 + 1
+    StrCpy $AwakeDataPath $3 "" $4
+  ${EndIf}
+  ${TrimNewLines} $AwakeDataMode $AwakeDataMode
+  ${TrimNewLines} $AwakeDataPath $AwakeDataPath
+  ${StrLoc} $4 $AwakeDataPath "$\n" ">"
+  ${If} $4 != ""
+    Goto marker_invalid
+  ${EndIf}
+  ${If} $AwakeDataMode S!= "normal"
+  ${AndIf} $AwakeDataMode S!= "compact"
+  ${AndIf} $AwakeDataMode S!= "custom"
+    Goto marker_invalid
+  ${EndIf}
+  ${If} $AwakeDataMode == "compact"
+    StrCpy $1 "$INSTDIR\AwakeLauncherData"
+  ${ElseIf} $AwakeDataMode == "custom"
+    StrCpy $1 $AwakeDataPath
+    System::Call 'shlwapi::PathIsRelativeW(w r1) i.r2'
+    ${If} $1 == ""
+    ${OrIf} $2 != 0
+      Goto marker_invalid
+    ${EndIf}
+  ${Else}
+    Return
+  ${EndIf}
+  IfFileExists "$1\." +2 0
+    StrCpy $AwakeMissingData 1
+  Return
+ marker_invalid:
+  SetErrorLevel 3
+  MessageBox MB_OK|MB_ICONSTOP "$(AwakeDataInvalid)" /SD IDOK
+  IfSilent 0 +2
+    Abort
+  Quit
 FunctionEnd
 
 Function AwakeDataModeChanged
@@ -162,6 +265,9 @@ Function AwakeDataPage
     Abort
   ${EndIf}
   Call AwakeLoadDataLocation
+  ${If} $AwakeMissingData == 1
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(AwakeDataUnavailable)"
+  ${EndIf}
   ${NSD_CreateRadioButton} 0 0 100% 14u "$(AwakeDataNormal)"
   Pop $AwakeNormalRadio
   ${NSD_CreateRadioButton} 0 22u 100% 14u "$(AwakeDataCompact)"
@@ -203,6 +309,11 @@ Function AwakeDataPageLeave
     MessageBox MB_OK|MB_ICONSTOP "$(AwakeAbsoluteData)"
     Abort
   ${EndIf}
+  ${If} $AwakeMissingData == 1
+    IfFileExists "$AwakeDataPath\." +3 0
+      MessageBox MB_OK|MB_ICONSTOP "$(AwakeDataUnavailable)"
+      Abort
+  ${EndIf}
   ClearErrors
   CreateDirectory $AwakeDataPath
   GetTempFileName $1 $AwakeDataPath
@@ -226,24 +337,85 @@ Function .onInstSuccess
 FunctionEnd
 
 Section "Awake Launcher"
-  IfFileExists "$INSTDIR\portable.txt" 0 +3
+  IfFileExists "$INSTDIR\portable.txt" 0 +4
     MessageBox MB_OK|MB_ICONSTOP "$(AwakePortableFolder)"
+    SetErrorLevel 3
     Abort
-  SetOutPath "$INSTDIR"
-  !include "awake_install_retired.nsh"
-  File /r "${AWAKE_PACKAGE}\*.*"
   ${If} $AwakeDataMode == ""
     Call AwakeLoadDataLocation
+    StrCpy $AwakeOriginalMode $AwakeDataMode
+    StrCpy $AwakeOriginalPath $AwakeDataPath
+  ${Else}
+    Push $AwakeDataMode
+    Push $AwakeDataPath
+    Call AwakeLoadDataLocation
+    StrCpy $AwakeOriginalMode $AwakeDataMode
+    StrCpy $AwakeOriginalPath $AwakeDataPath
+    Pop $AwakeDataPath
+    Pop $AwakeDataMode
+  ${EndIf}
+  ; A silent update cannot choose another folder. Interactive recovery requires an existing directory.
+  ${If} $AwakeDataMode == "compact"
+    StrCpy $1 "$INSTDIR\AwakeLauncherData"
+  ${ElseIf} $AwakeDataMode == "custom"
+    StrCpy $1 $AwakeDataPath
+  ${Else}
+    StrCpy $1 ""
+  ${EndIf}
+  ${If} $1 != ""
+    IfFileExists "$1\." +4 0
+      SetErrorLevel 3
+      MessageBox MB_OK|MB_ICONSTOP "$(AwakeDataUnavailable)" /SD IDOK
+      Abort
+  ${EndIf}
+  ${If} $AwakeUpdateParent != ""
+  ${AndIf} $AwakeUpdateData != ""
+    IfFileExists "$AwakeUpdateData\." +4 0
+      SetErrorLevel 3
+      MessageBox MB_OK|MB_ICONSTOP "$(AwakeDataUnavailable)" /SD IDOK
+      Abort
   ${EndIf}
   ClearErrors
-  FileOpen $0 "$INSTDIR\data-location.txt" w
-  FileWriteUTF16LE /BOM $0 "$AwakeDataMode$\r$\n$AwakeDataPath$\r$\n"
-  FileClose $0
+  SetOutPath "$INSTDIR"
   ${If} ${Errors}
     SetErrorLevel 3
-    MessageBox MB_OK|MB_ICONSTOP "$(AwakeDataSaveFailed)" /SD IDOK
     Abort
   ${EndIf}
+  ${If} $AwakeMarkerExists == 0
+  ${OrIf} $AwakeDataMode != $AwakeOriginalMode
+  ${OrIf} $AwakeDataPath != $AwakeOriginalPath
+    ClearErrors
+    GetTempFileName $1 "$INSTDIR"
+    ${If} ${Errors}
+      SetErrorLevel 3
+      MessageBox MB_OK|MB_ICONSTOP "$(AwakeDataSaveFailed)" /SD IDOK
+      Abort
+    ${EndIf}
+    FileOpen $0 $1 w
+    ${If} ${Errors}
+      Delete $1
+      SetErrorLevel 3
+      MessageBox MB_OK|MB_ICONSTOP "$(AwakeDataSaveFailed)" /SD IDOK
+      Abort
+    ${EndIf}
+    FileWriteUTF16LE /BOM $0 "$AwakeDataMode$\r$\n$AwakeDataPath$\r$\n"
+    FileClose $0
+    ${If} ${Errors}
+      Delete $1
+      SetErrorLevel 3
+      MessageBox MB_OK|MB_ICONSTOP "$(AwakeDataSaveFailed)" /SD IDOK
+      Abort
+    ${EndIf}
+    System::Call 'kernel32::MoveFileExW(w r1, w "$INSTDIR\data-location.txt", i 9) i.r2'
+    ${If} $2 == 0
+      Delete $1
+      SetErrorLevel 3
+      MessageBox MB_OK|MB_ICONSTOP "$(AwakeDataSaveFailed)" /SD IDOK
+      Abort
+    ${EndIf}
+  ${EndIf}
+  !include "awake_install_retired.nsh"
+  File /r "${AWAKE_PACKAGE}\*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKCU "Software\AwakeLauncher" "InstallDir" "$INSTDIR"
   WriteRegDWORD HKCU "Software\AwakeLauncher" "DesktopShortcut" $AwakeDesktopShortcut

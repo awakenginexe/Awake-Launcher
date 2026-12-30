@@ -134,7 +134,9 @@ QVariantMap InstanceEditor::details(const QString& instanceId, const QString& se
         observe(profile, instanceId, "versions");
         for (int i = 0; i < profile->rowCount(); ++i) {
             const auto component = profile->getComponent(static_cast<size_t>(i));
-            rows.append(QVariantMap{{"id", component->m_uid}, {"name", component->getName()}, {"detail", component->getVersion()}});
+            rows.append(QVariantMap{{"id", component->m_uid},
+                                    {"name", component->getName()},
+                                    {"detail", component->getVersion().isEmpty() ? component->m_version : component->getVersion()}});
         }
     } else if (auto* model = resources(instance, section)) {
         observe(model, instanceId, section);

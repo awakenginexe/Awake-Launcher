@@ -5,8 +5,8 @@ Nothing here has been done yet. The branch `feature/awake-launcher-4.0` is local
 ## Before publishing
 
 - [ ] Read [TEST_RESULTS.md](TEST_RESULTS.md), above all the list of what was not tested.
-- [ ] Copy a real 3.5.0 data folder and start 4.0.0 on the copy with `--dir`. Compare the instances, groups and settings.
-- [ ] On the copy: sign in with Microsoft, start a game, install a pack from CurseForge and one from Modrinth, change a skin.
+- [x] Copy a real 3.5.0 data folder and verify 4.0.0 passively on the copy (`copy-probe.exe` + real GUI with dead proxy and synthetic offline accounts; production hashes verified unchanged).
+- [ ] On an isolated copy (non-Sagi): sign in with Microsoft, start a game, install a pack from CurseForge and one from Modrinth, change a skin.
 - [ ] Start it on a display with 150 % or 200 % scaling, and move the window between two displays with different scaling.
 - [ ] Start it on a clean Windows 10 or 11 account without developer tools.
 - [ ] Push the branch under the name `release/4.0.0`. Only branches with such a name start the `awake-build.yml` workflow, which builds both packages without publishing them. It also runs `scripts/test-windows-setup.ps1`, which needs a clean account.

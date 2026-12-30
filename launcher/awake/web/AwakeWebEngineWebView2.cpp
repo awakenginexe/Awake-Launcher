@@ -156,16 +156,23 @@ public:
         m_state = state;
         if (!m_controller) return;
         const auto view3 = as<ICoreWebView2_3>(m_view);
-        const auto view19 = as<ICoreWebView2_19>(m_view);
         if (state == State::Suspended) {
             m_transport->setPaused(true);
             m_controller->put_IsVisible(FALSE);
-            if (view19) view19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
-            if (view3) view3->TrySuspend(nullptr);
+            // TrySuspend and Resume manage WebView2's memory target themselves.
+            if (view3) {
+                const auto result = view3->TrySuspend(Callback<ICoreWebView2TrySuspendCompletedHandler>(
+                    [self = QPointer(this), generation = m_generation](HRESULT status, BOOL suspended) -> HRESULT {
+                        if (self && self->m_generation == generation && self->m_state == State::Suspended &&
+                            qEnvironmentVariableIsSet("AWAKE_STARTUP_TIMING"))
+                            qInfo() << "WebView2 suspended:" << (SUCCEEDED(status) && suspended);
+                        return S_OK;
+                    }).Get());
+                if (FAILED(result)) qWarning() << "WebView2 suspension request failed:" << Qt::hex << result;
+            }
             return;
         }
         if (view3) view3->Resume();
-        if (view19) view19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
         m_controller->put_IsVisible(state == State::Active);
         m_transport->setPaused(false);
         if (state == State::Active) takeFocus();
@@ -216,7 +223,7 @@ private:
             const auto page = CreateRectRgn(width, 0, area.right - width, area.bottom - width);
             CombineRgn(frame, frame, page, RGN_DIFF);
             DeleteObject(page);
-            SetWindowRgn(m_edges, frame, FALSE);  // takes ownership of the region
+            if (!SetWindowRgn(m_edges, frame, FALSE)) DeleteObject(frame);  // The window owns it only on success.
             SetWindowPos(m_edges, HWND_TOP, 0, 0, area.right, area.bottom, SWP_NOACTIVATE);
         }
         if (m_edges) ShowWindow(m_edges, resizable ? SW_SHOWNA : SW_HIDE);
@@ -251,6 +258,7 @@ private:
 
     void create()
     {
+        if (qEnvironmentVariableIsSet("AWAKE_STARTUP_TIMING")) m_startup.start();
         auto options = Make<CoreWebView2EnvironmentOptions>();
         auto scheme = Make<CoreWebView2CustomSchemeRegistration>(L"awake");
         scheme->put_TreatAsSecure(TRUE);
@@ -273,11 +281,14 @@ private:
     {
         ComPtr<ICoreWebView2Environment10> environment10;
         if (!window()) return;
-        if (FAILED(created) || FAILED(environment->QueryInterface(IID_PPV_ARGS(&environment10)))) return failStart("environment", created);
+        if (FAILED(created) || !environment) return failStart("environment", FAILED(created) ? created : E_POINTER);
+        if (const auto hr = environment->QueryInterface(IID_PPV_ARGS(&environment10)); FAILED(hr)) return failStart("environment interface", hr);
+        if (m_startup.isValid()) qInfo() << "Startup phase: WebView2 environment" << m_startup.restart() << "ms";
         m_environment = environment;
         ComPtr<ICoreWebView2ControllerOptions> options;
-        environment10->CreateCoreWebView2ControllerOptions(&options);
-        options->put_IsInPrivateModeEnabled(TRUE);
+        if (const auto hr = environment10->CreateCoreWebView2ControllerOptions(&options); FAILED(hr) || !options)
+            return failStart("controller options", hr);
+        if (const auto hr = options->put_IsInPrivateModeEnabled(TRUE); FAILED(hr)) return failStart("private session", hr);
         const auto result = environment10->CreateCoreWebView2ControllerWithOptions(
             window(), options.Get(),
             Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
@@ -293,27 +304,27 @@ private:
     {
         // The window was closed while the browser was starting. Any other cause is still reported by Shell's connect timer.
         if (made == E_ABORT) return;
-        if (FAILED(made)) return failStart("controller", made);
+        if (FAILED(made) || !controller) return failStart("controller", FAILED(made) ? made : E_POINTER);
+        if (m_startup.isValid()) qInfo() << "Startup phase: WebView2 controller" << m_startup.restart() << "ms";
         m_controller = controller;
-        m_controller->get_CoreWebView2(&m_view);
+        if (const auto hr = m_controller->get_CoreWebView2(&m_view); FAILED(hr) || !m_view) return failStart("browser view", hr);
         if (const auto controller2 = as<ICoreWebView2Controller2>(m_controller))
             controller2->put_DefaultBackgroundColor({255, static_cast<BYTE>(qRed(background)), static_cast<BYTE>(qGreen(background)), static_cast<BYTE>(qBlue(background))});
         if (const auto controller4 = as<ICoreWebView2Controller4>(m_controller)) controller4->put_AllowExternalDrop(FALSE);
-        restrict();
-        listen();
+        if (!restrict() || !listen()) return failStart("browser policy", E_FAIL);
         fit();
         setState(m_state);
         if (const auto result = m_view->Navigate(pageUrl); FAILED(result)) failStart("page", result);
     }
 
-    void restrict()
+    bool restrict()
     {
         ComPtr<ICoreWebView2Settings> settings;
-        m_view->get_Settings(&settings);
+        if (FAILED(m_view->get_Settings(&settings)) || !settings) return false;
         settings->put_AreDevToolsEnabled(FALSE);
         settings->put_AreDefaultContextMenusEnabled(FALSE);
         settings->put_AreDefaultScriptDialogsEnabled(FALSE);
-        settings->put_AreHostObjectsAllowed(FALSE);
+        if (FAILED(settings->put_AreHostObjectsAllowed(FALSE))) return false;
         settings->put_IsBuiltInErrorPageEnabled(FALSE);
         settings->put_IsStatusBarEnabled(FALSE);
         settings->put_IsZoomControlEnabled(FALSE);
@@ -324,20 +335,21 @@ private:
         }
         if (const auto more = as<ICoreWebView2Settings5>(settings)) more->put_IsPinchZoomEnabled(FALSE);
         if (const auto more = as<ICoreWebView2Settings6>(settings)) more->put_IsSwipeNavigationEnabled(FALSE);
+        return true;
     }
 
-    void listen()
+    bool listen()
     {
         EventRegistrationToken token;
         // Every request the page makes is answered here, so nothing reaches the network.
-        if (const auto view22 = as<ICoreWebView2_22>(m_view))
-            view22->AddWebResourceRequestedFilterWithRequestSourceKinds(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL);
-        else
-            m_view->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
-        m_view->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>(
-            [this](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) { return serve(args); }).Get(), &token);
+        const auto view22 = as<ICoreWebView2_22>(m_view);
+        const auto filter = view22
+            ? view22->AddWebResourceRequestedFilterWithRequestSourceKinds(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)
+            : m_view->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+        if (FAILED(filter) || FAILED(m_view->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>(
+            [this](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) { return serve(args); }).Get(), &token))) return false;
 
-        m_view->add_WebMessageReceived(Callback<ICoreWebView2WebMessageReceivedEventHandler>(
+        if (FAILED(m_view->add_WebMessageReceived(Callback<ICoreWebView2WebMessageReceivedEventHandler>(
             [this](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                 LPWSTR source = nullptr, json = nullptr;
                 args->get_Source(&source);
@@ -346,9 +358,9 @@ private:
                 if (!internalUrl(QUrl(take(source)))) return S_OK;
                 QMetaObject::invokeMethod(m_transport, [transport = m_transport, message] { transport->receive(message); }, Qt::QueuedConnection);
                 return S_OK;
-            }).Get(), &token);
+            }).Get(), &token))) return false;
 
-        m_view->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
+        if (FAILED(m_view->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
             [this](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
                 LPWSTR uri = nullptr;
                 BOOL user = FALSE;
@@ -359,10 +371,10 @@ private:
                 args->put_Cancel(TRUE);
                 if (user && externalUrl(url)) QMetaObject::invokeMethod(this, [url] { QDesktopServices::openUrl(url); }, Qt::QueuedConnection);
                 return S_OK;
-            }).Get(), &token);
-        m_view->add_FrameNavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
-            [](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) { return args->put_Cancel(TRUE); }).Get(), &token);
-        m_view->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
+            }).Get(), &token))) return false;
+        if (FAILED(m_view->add_FrameNavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
+            [](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) { return args->put_Cancel(TRUE); }).Get(), &token))) return false;
+        if (FAILED(m_view->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
             [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
                 BOOL ok = FALSE;
                 COREWEBVIEW2_WEB_ERROR_STATUS status{};
@@ -373,31 +385,33 @@ private:
                     fail(Shell::tr("The bundled Awake interface could not be loaded. The widget interface is available."));
                 }
                 return S_OK;
-            }).Get(), &token);
-        m_view->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
-            [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) { return args->put_Handled(TRUE); }).Get(), &token);
-        m_view->add_PermissionRequested(Callback<ICoreWebView2PermissionRequestedEventHandler>(
-            [](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) { return args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY); }).Get(), &token);
-        if (const auto view4 = as<ICoreWebView2_4>(m_view))
-            view4->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>(
-                [](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) { return args->put_Cancel(TRUE); }).Get(), &token);
+            }).Get(), &token))) return false;
+        if (FAILED(m_view->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+            [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) { return args->put_Handled(TRUE); }).Get(), &token))) return false;
+        if (FAILED(m_view->add_PermissionRequested(Callback<ICoreWebView2PermissionRequestedEventHandler>(
+            [](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) { return args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY); }).Get(), &token))) return false;
+        if (const auto view4 = as<ICoreWebView2_4>(m_view)) {
+            if (FAILED(view4->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>(
+                [](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) { return args->put_Cancel(TRUE); }).Get(), &token))) return false;
+        }
 
-        m_view->add_ProcessFailed(Callback<ICoreWebView2ProcessFailedEventHandler>(
+        if (FAILED(m_view->add_ProcessFailed(Callback<ICoreWebView2ProcessFailedEventHandler>(
             [this](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* args) -> HRESULT {
                 COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
                 args->get_ProcessFailedKind(&kind);
                 QMetaObject::invokeMethod(this, [this, kind, generation = m_generation] { if (generation == m_generation) recover(kind); }, Qt::QueuedConnection);
                 return S_OK;
-            }).Get(), &token);
-        m_controller->add_AcceleratorKeyPressed(Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
-            [this](ICoreWebView2Controller*, ICoreWebView2AcceleratorKeyPressedEventArgs* args) { return key(args); }).Get(), &token);
+            }).Get(), &token))) return false;
+        if (FAILED(m_controller->add_AcceleratorKeyPressed(Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
+            [this](ICoreWebView2Controller*, ICoreWebView2AcceleratorKeyPressedEventArgs* args) { return key(args); }).Get(), &token))) return false;
+        return true;
     }
 
     HRESULT serve(ICoreWebView2WebResourceRequestedEventArgs* args)
     {
         ComPtr<ICoreWebView2WebResourceRequest> request;
         LPWSTR uri = nullptr, method = nullptr;
-        args->get_Request(&request);
+        if (FAILED(args->get_Request(&request)) || !request) return E_FAIL;
         request->get_Uri(&uri);
         request->get_Method(&method);
         const QUrl url(take(uri));
@@ -406,9 +420,12 @@ private:
             return S_OK;
         }
         ComPtr<ICoreWebView2Deferral> deferral;
-        args->GetDeferral(&deferral);
-        m_assets->fetch(url, [self = QPointer(this), held = ComPtr<ICoreWebView2WebResourceRequestedEventArgs>(args), deferral](const QByteArray& mime, const QByteArray& bytes) {
-            if (self) {
+        if (FAILED(args->GetDeferral(&deferral)) || !deferral) {
+            respond(args, 503, L"Unavailable", {}, {});
+            return S_OK;
+        }
+        m_assets->fetch(url, [self = QPointer(this), generation = m_generation, held = ComPtr<ICoreWebView2WebResourceRequestedEventArgs>(args), deferral](const QByteArray& mime, const QByteArray& bytes) {
+            if (self && self->m_generation == generation) {
                 if (mime.isEmpty()) self->respond(held.Get(), 404, L"Not Found", {}, {});
                 else self->respond(held.Get(), 200, L"OK", mime, bytes);
             }
@@ -483,7 +500,7 @@ private:
     ComPtr<ICoreWebView2> m_view;
     State m_state = State::Loading;
     int m_generation = 0;
-    QElapsedTimer m_recovery;
+    QElapsedTimer m_startup, m_recovery;
     int m_recoveries = 0;
 };
 }

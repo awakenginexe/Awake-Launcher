@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTemporaryDir>
+#include <QStandardPaths>
 #include <QTest>
 #include <QUrlQuery>
 using namespace Awake::Core;
@@ -112,7 +113,13 @@ struct Fixture {
 }
 class ManagerProvidersTest : public QObject {
     Q_OBJECT
+public:
+    static void initMain() { QStandardPaths::setTestModeEnabled(true); }
 private slots:
+    void initTestCase()
+    {
+        QCOMPARE(coordinationBasePath(), QFileInfo(QDir::tempPath()).canonicalFilePath() + "/AwakeSharedCore-test");
+    }
     void installsDependenciesKeepsProvidersDistinctUpdatesAndRemoves() {
         try {
             Fixture f;

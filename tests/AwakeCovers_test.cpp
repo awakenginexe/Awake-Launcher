@@ -109,6 +109,37 @@ private slots:
         QVERIFY(load(covers, before + "/320.webp").isEmpty());
     }
 
+    void refreshRejectsAnInFlightThumbnail()
+    {
+        picture(m_game + "/screenshots/shot.png", Qt::red);
+        Covers covers(m_cache);
+        const auto before = QUrl(cover(covers).url + "/320.webp").path();
+        std::optional<QByteArray> result;
+        covers.fetch(before, [&](const QByteArray&, const QByteArray& bytes) { result = bytes; });
+        covers.refresh("pack");
+        QTRY_VERIFY_WITH_TIMEOUT(result.has_value(), 10000);
+        QVERIFY(result->isEmpty());
+        QVERIFY(shows(load(covers, cover(covers).url + "/320.webp"), Qt::red));
+    }
+
+    void redirectedCacheParentCannotModifySourceFiles()
+    {
+        picture(m_game + "/screenshots/shot.png", Qt::cyan);
+        const auto elsewhere = m_folder.filePath("elsewhere");
+        QVERIFY(QDir().mkpath(elsewhere + "/covers"));
+        const auto original = elsewhere + "/covers/" + QString(40, 'a') + ".webp";
+        picture(original, Qt::blue);
+        const auto before = contents(original);
+        std::error_code error;
+        std::filesystem::create_directory_symlink(elsewhere.toStdWString(), m_cache.toStdWString(), error);
+        if (error) QSKIP("This account may not create directory symlinks");
+        Covers covers(m_cache + "/covers");
+        QVERIFY(shows(load(covers, cover(covers).url + "/320.webp"), Qt::cyan));
+        Covers::trim(m_cache + "/covers", 0);
+        QCOMPARE(contents(original), before);
+        QCOMPARE(QDir(elsewhere + "/covers").entryList(QDir::Files).size(), 1);
+    }
+
     void aLinkedCopyNeverChangesTheOriginalCover()
     {
         const auto red = m_folder.filePath("red.png"), blue = m_folder.filePath("blue.png");

@@ -52,7 +52,8 @@ try {
     if (Test-Path -LiteralPath $desktopShortcut) { throw 'Setup ignored the deselected Desktop shortcut.' }
     if ((Get-ItemProperty 'HKCU:/Software/AwakeLauncher').DesktopShortcut -ne 0) { throw 'Setup did not save the deselected Desktop shortcut preference.' }
     foreach ($mode in @('compact', 'custom')) {
-        $customPath = Join-Path $target 'Custom Data 我的实例'
+        $customPath = if ($mode -eq 'compact') { Join-Path $target 'AwakeLauncherData' } else { Join-Path $target 'Custom Data 我的实例' }
+        New-Item -ItemType Directory -Path $customPath | Out-Null
         "$mode`r`n$customPath`r`n" | Set-Content -LiteralPath $location -Encoding Unicode -NoNewline
         $before = (Get-FileHash -LiteralPath $location).Hash
         Run-Setup

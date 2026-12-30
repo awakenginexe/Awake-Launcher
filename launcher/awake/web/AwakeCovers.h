@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QImage>
 #include <QThreadPool>
+#include <QTimer>
 #include <atomic>
 #include <memory>
 #include "AwakeWebAssets.h"
@@ -28,7 +29,7 @@ public:
     // Cheap enough for every snapshot: an instance's folders are looked at only the first time and after refresh().
     Cover cover(const QString& id, const QString& instanceRoot, const std::function<QString()>& gameRoot);
     // The artwork may have changed, so the cover gets a new address.
-    void refresh(const QString& id) { m_entries.remove(id); }
+    void refresh(const QString& id) { m_ids.remove(m_entries.take(id).key); }
     void fetch(const QString& path, const Assets::Reply& reply);
 
     // Stores a copy of the image in the instance folder; reset() removes only that copy.
@@ -50,6 +51,7 @@ private:
     QCache<QString, QByteArray> m_recent;
     std::shared_ptr<std::atomic_bool> m_stopping = std::make_shared<std::atomic_bool>(false);
     int m_order = 0, m_revision = 0;
+    QTimer m_trim;
     QThreadPool m_workers;  // last, so that it is destroyed first
 };
 }  // namespace Awake::Web

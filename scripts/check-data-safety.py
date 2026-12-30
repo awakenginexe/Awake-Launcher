@@ -58,10 +58,28 @@ def difference(before, after):
     return "; ".join([f"lost {k}" for k in before if k not in after] + changed + [f"new {k}" for k in after if k not in before])[:900]
 
 
+def close_dialogs(pid):
+    """Close any visible owned warning dialog (e.g. missing-folder notice) before closing the main window."""
+    found = []
+    @bench.C.WINFUNCTYPE(bench.W.BOOL, bench.W.HWND, bench.W.LPARAM)
+    def visit_wnd(hwnd, _):
+        owner = bench.W.DWORD()
+        bench.user32.GetWindowThreadProcessId(hwnd, bench.C.byref(owner))
+        if owner.value == pid and bench.user32.IsWindowVisible(hwnd) and bench.user32.GetWindow(hwnd, 4):
+            found.append(hwnd)
+        return True
+    bench.user32.EnumWindows(visit_wnd, 0)
+    for hwnd in found:
+        bench.user32.PostMessageW(hwnd, 0x10, 0, 0)
+    if found:
+        time.sleep(0.2)
+
+
 def visit(exe, data, seconds=2.0):
     row = {}
     process = bench.start(exe, data, row)
     time.sleep(seconds)
+    close_dialogs(process.pid)
     bench.stop(process, row)
     if row["exitCode"] != 0 or row["leftover"]:
         check(False, "launcher closes cleanly", str(row))

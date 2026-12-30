@@ -670,6 +670,7 @@ class AwakeWebShellTest : public QObject {
     }
     void browserCrashReloadsTheInterface()
     {
+        if (qEnvironmentVariableIsSet("AWAKE_TEST_NO_PROCESS_KILL")) QSKIP("Browser termination disabled by test operator");
         if (!webView2) QSKIP("Qt WebEngine runs its browser inside the launcher");
         QSignalSpy failures(shell, &Awake::Web::Shell::failed);
         evaluate("window.__beforeCrash = true");
@@ -710,8 +711,10 @@ static void writeFixture(const QString& path, const QByteArray& bytes)
 }
 
 #include "NativeTestAccounts.h"
+#include <QStandardPaths>
 int main(int argc, char** argv)
 {
+    QStandardPaths::setTestModeEnabled(true);
     const auto original = QDir::currentPath();
     QDir().mkpath(original + "/.validation");
     QTemporaryDir data(original + "/.validation/awake-web-shell-XXXXXX");

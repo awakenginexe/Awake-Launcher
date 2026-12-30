@@ -46,6 +46,7 @@
 
 #include <QDebug>
 #include <QDirListing>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -58,6 +59,7 @@
 #include <QFutureWatcher>
 #include <QtConcurrentRun>
 #include <algorithm>
+#include <utility>
 #include "Json.h"
 
 #include "Application.h"
@@ -131,6 +133,21 @@ private:
 };
 }
 
+static QStringList instanceDirectories(const QStringList& paths)
+{
+    QStringList result;
+    for (const auto& path : paths) {
+        if (path.isEmpty()) continue;
+        QDir dir(path);
+        if (path == "instances" && !dir.exists()) QDir::current().mkdir(path);
+        const auto canonical = dir.canonicalPath();
+        // Keep the primary slot even when a removable drive is offline.
+        const auto resolved = canonical.isEmpty() ? dir.absolutePath() : canonical;
+        if (!result.contains(resolved)) result.append(resolved);
+    }
+    return result;
+}
+
 InstanceList::InstanceList(SettingsObject* settings, const QStringList& instDirs, QObject* parent)
     : QAbstractListModel(parent), m_globalSettings(settings), m_watcher(new QFileSystemWatcher(this))
 {
@@ -140,16 +157,9 @@ InstanceList::InstanceList(SettingsObject* settings, const QStringList& instDirs
 
     connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, &InstanceList::instanceDirContentsChanged);
 
-    for (const auto& dir : instDirs) {
-        // Create and normalize path
-        QDir::current().mkpath(dir);
-        // NOTE: canonicalPath requires the path to exist. Do not move this above the creation block!
-        QString canonical = QDir(dir).canonicalPath();
-        if (!canonical.isEmpty() && !m_instDirs.contains(canonical)) {
-            m_instDirs << canonical;
-            m_watcher->addPath(canonical);
-        }
-    }
+    m_instDirs = instanceDirectories(instDirs);
+    for (const auto& dir : std::as_const(m_instDirs))
+        if (QDir(dir).exists()) m_watcher->addPath(dir);
 }
 
 Qt::DropActions InstanceList::supportedDragActions() const
@@ -252,7 +262,7 @@ QVariant InstanceList::data(const QModelIndex& index, int role) const
         }
         // HACK: see InstanceView.h in gui!
         case GroupRole: {
-            return getInstanceGroup(pdata->id());
+            return m_instanceGroupIndex.value(pdata->id());
         }
         default:
             break;
@@ -288,6 +298,8 @@ Qt::ItemFlags InstanceList::flags(const QModelIndex& index) const
 
 GroupId InstanceList::getInstanceGroup(const InstanceId& id) const
 {
+    // Snapshots already have the folder ID. Only UUID callers need to resolve it.
+    if (m_instanceSet.contains(id)) return m_instanceGroupIndex.value(id);
     auto* inst = getInstanceById(id);
     if (!inst) {
         return {};
@@ -596,6 +608,10 @@ QList<InstanceId> InstanceList::discoverInstances()
     QList<InstanceId> out;
     m_instanceRootDirMap.clear();
     for (const auto& rootDir : m_instDirs) {
+        if (!QFileInfo(rootDir).isDir() || !QFileInfo(rootDir).isReadable()) {
+            emit storageWarning(tr("An instance folder is unavailable. Reconnect its drive or check the folder in Settings, then refresh the library."));
+            continue;
+        }
         qInfo() << "Discovering instances in" << rootDir;
         for (const auto& dirInfo :
              QDirListing(rootDir, QDirListing::IteratorFlag::DirsOnly | QDirListing::IteratorFlag::ResolveSymlinks |
@@ -608,7 +624,8 @@ QList<InstanceId> InstanceList::discoverInstances()
                 QFileInfo targetInfo(dirInfo.fileInfo().symLinkTarget());
                 QString targetCanonical = targetInfo.canonicalFilePath();
                 bool pointsIntoAnyRoot = std::ranges::any_of(m_instDirs, [&targetCanonical](const QString& otherRoot) {
-                    return targetCanonical.startsWith(QFileInfo(otherRoot).canonicalFilePath());
+                    const auto root = QFileInfo(otherRoot).canonicalFilePath();
+                    return !root.isEmpty() && (root == targetCanonical || targetCanonical.startsWith(root + '/'));
                 });
                 if (pointsIntoAnyRoot) {
                     qDebug() << "Ignoring symlink" << dirInfo.filePath() << "that leads into a configured instance root";
@@ -692,7 +709,18 @@ InstanceList::InstListError InstanceList::loadList()
 
     std::vector<std::unique_ptr<MinecraftInstance>> newList;
 
-    for (auto& id : discoverInstances()) {
+    const bool trace = qEnvironmentVariableIsSet("AWAKE_STARTUP_TIMING");
+    QElapsedTimer timer;
+    if (trace) timer.start();
+    const auto discovered = discoverInstances();
+    if (trace) qInfo() << "Startup phase: enumerate" << timer.restart() << "ms";
+    if (!m_groupsLoaded) {
+        loadGroupList();
+        if (!m_groupsLoaded)
+            emit storageWarning(tr("The instance groups could not be loaded. Group changes cannot be saved. Check instgroups.json and restart."));
+    }
+    QList<INISettingsObject*> pending;
+    for (const auto& id : discovered) {
         auto* existing = existingIds.contains(id) ? existingIds[id].first : nullptr;
         const bool sameRoot = existing && QFileInfo(existing->instanceRoot()).canonicalFilePath() == QFileInfo(FS::PathCombine(rootDirOf(id), id)).canonicalFilePath();
         const bool wasLinked = existing && existing->isManagerLinked() && !existing->isManagerShared();
@@ -704,12 +732,16 @@ InstanceList::InstListError InstanceList::loadList()
             existingIds.remove(id);
             qInfo() << "Should keep and soft-reload" << id;
         } else {
-            std::unique_ptr<MinecraftInstance> instPtr = loadInstance(id);
+            std::unique_ptr<MinecraftInstance> instPtr = loadInstance(id, pending);
             if (instPtr) {
                 newList.push_back(std::move(instPtr));
             }
         }
     }
+
+    if (trace) qInfo() << "Startup phase: instance configs and models" << timer.restart() << "ms";
+    INISettingsObject::resumeSaves(pending);
+    if (trace) qInfo() << "Startup phase: initial settings writes" << timer.restart() << "ms";
 
     // TODO: looks like a general algorithm with a few specifics inserted. Do something about it.
     if (!existingIds.isEmpty()) {
@@ -750,8 +782,11 @@ InstanceList::InstListError InstanceList::loadList()
     if (!newList.empty()) {
         add(newList);
     }
+    if (trace) qInfo() << "Startup phase: publish instances" << timer.elapsed() << "ms";
     m_dirty = false;
-    migrateTotalPlayTime();
+    const bool complete = !m_instDirs.isEmpty() && std::cmp_equal(m_instances.size(), discovered.size()) &&
+        std::ranges::all_of(m_instDirs, [](const auto& path) { return QFileInfo(path).isDir() && QFileInfo(path).isReadable(); });
+    if (complete) migrateTotalPlayTime();
     return NoError;
 }
 
@@ -769,6 +804,7 @@ void InstanceList::migrateTotalPlayTime()
     }
 
     qint64 current = APPLICATION->playtimeSettings()->get("TotalPlayTime").toLongLong();
+    SettingsObject::Lock lock(APPLICATION->playtimeSettings());
     APPLICATION->playtimeSettings()->set("TotalPlayTime", current + existingTotal);
     APPLICATION->playtimeSettings()->set("TotalPlayTimeMigrated", true);
 
@@ -870,12 +906,8 @@ void InstanceList::propertiesChanged(MinecraftInstance* inst)
     }
 }
 
-std::unique_ptr<MinecraftInstance> InstanceList::loadInstance(const InstanceId& id)
+std::unique_ptr<MinecraftInstance> InstanceList::loadInstance(const InstanceId& id, QList<INISettingsObject*>& pending)
 {
-    if (!m_groupsLoaded) {
-        loadGroupList();
-    }
-
     auto instanceRoot = FS::PathCombine(rootDirOf(id), id);
 #ifdef Q_OS_WIN
     const bool managerLinked = m_managerLinks.contains(id);
@@ -896,11 +928,20 @@ std::unique_ptr<MinecraftInstance> InstanceList::loadInstance(const InstanceId& 
         const auto local = QDir::current().filePath("manager-links/" + id + ".cfg");
         if (QFileInfo::exists(local)) instanceSettings = std::make_unique<INISettingsObject>(local);
         else {
+            if (!instanceSettings->loadedSuccessfully()) {
+                qWarning() << "Cannot read instance settings:" << instanceRoot;
+                return nullptr;
+            }
             if (!Awake::Integration::DurableIO::copy(instanceRoot + "/instance.cfg", local)) return nullptr;
             instanceSettings->setFilePath(local);
         }
     }
 #endif
+
+    if (!instanceSettings->loadedSuccessfully()) {
+        qWarning() << "Cannot read instance settings:" << instanceSettings->filePath();
+        return nullptr;
+    }
 
     instanceSettings->registerSetting("InstanceType", "");
 
@@ -910,6 +951,17 @@ std::unique_ptr<MinecraftInstance> InstanceList::loadInstance(const InstanceId& 
         return nullptr;
     }
 
+    connect(instanceSettings.get(), &INISettingsObject::saveFailed, this, &InstanceList::storageWarning);
+    // Batch first-time UUID writes only for ordinary local instances, never linked workspaces or aliases.
+    const QFileInfo root(instanceRoot), config(instanceSettings->filePath());
+    if (!m_managerLinks.contains(id) && !root.isSymLink() && !root.isJunction() && !config.isSymLink() && !config.isJunction()
+#ifdef Q_OS_WIN
+        && sharedPhysicalId.isEmpty()
+#endif
+    ) {
+        instanceSettings->suspendSave();
+        pending.append(instanceSettings.get());
+    }
     auto inst = std::make_unique<MinecraftInstance>(m_globalSettings, std::move(instanceSettings), instanceRoot);
 #ifdef Q_OS_WIN
     if (managerLinked) inst->setManagerLinked(m_managerLinks[id]["physicalId"].toString());
@@ -949,8 +1001,8 @@ void InstanceList::decreaseGroupCount(const QString& group)
 void InstanceList::saveGroupList()
 {
     qDebug() << "Will save group list now.";
-    if (!m_instancesProbed) {
-        qDebug() << "Group saving prevented because we don't know the full list of instances yet.";
+    if (!m_instancesProbed || !m_groupsLoaded) {
+        qWarning() << "Cannot save groups until the instance list and groups have been read safely.";
         return;
     }
 
@@ -992,6 +1044,7 @@ void InstanceList::saveGroupList()
     auto res = FS::write(groupFileName, doc.toJson());
     if (!res) {
         qCritical() << "Failed to write instance group file :" << res.error();
+        emit storageWarning(tr("Instance group changes could not be saved. Check folder access and available disk space."));
     } else {
         qDebug() << "Group list saved.";
     }
@@ -1002,17 +1055,19 @@ void InstanceList::loadGroupList()
     qDebug() << "Will load group list now.";
 
     QString groupFileName = QDir::current().filePath("instgroups.json");
-
-    m_instanceGroupIndex.clear();
-    m_groupNameCache.clear();
-    m_collapsedGroups.clear();
+    m_groupsLoaded = false;
 
     bool migratingLegacyGroups = false;
 
     // If there's no group file, try the legacy location.
-    if (!QFileInfo::exists(groupFileName)) {
+    if (FS::isFileMissing(groupFileName)) {
+        if (primaryDir().isEmpty()) return;
         QString legacyGroupFileName = FS::PathCombine(primaryDir(), "instgroups.json");
-        if (!QFileInfo::exists(legacyGroupFileName)) {
+        if (FS::isFileMissing(legacyGroupFileName)) {
+            m_instanceGroupIndex.clear();
+            m_groupNameCache.clear();
+            m_collapsedGroups.clear();
+            m_groupsLoaded = true;
             return;
         }
         qInfo() << "Migrating instance groups from legacy location" << legacyGroupFileName;
@@ -1049,16 +1104,18 @@ void InstanceList::loadGroupList()
         return;
     }
 
+    QMap<InstanceId, GroupId> groupIndex;
+    QSet<QString> collapsed;
     QJsonObject groupMapping = rootObj.value("groups").toObject();
     for (auto iter = groupMapping.begin(); iter != groupMapping.end(); iter++) {
         QString groupName = iter.key();
         if (groupName.isEmpty()) {
             qWarning() << "Redundant empty group found";
-            continue;
+            return;
         }
         if (!iter.value().isObject()) {
             qWarning() << QString("Group '%1' in the group list should be an object").arg(groupName).toUtf8();
-            continue;
+            return;
         }
 
         QJsonObject groupObj = iter.value().toObject();
@@ -1066,29 +1123,38 @@ void InstanceList::loadGroupList()
             qWarning() << QString("Group '%1' in the group list is invalid. It should contain an array called 'instances'.")
                               .arg(groupName)
                               .toUtf8();
-            continue;
+            return;
         }
 
+        if (groupObj.contains("hidden") && !groupObj.value("hidden").isBool()) return;
         auto hidden = groupObj.value("hidden").toBool(false);
         if (hidden) {
-            m_collapsedGroups.insert(groupName);
+            collapsed.insert(groupName);
         }
 
         QJsonArray instancesArray = groupObj.value("instances").toArray();
         for (auto value : instancesArray) {
-            m_instanceGroupIndex[value.toString()] = groupName;
-            increaseGroupCount(groupName);
+            if (!value.isString() || value.toString().isEmpty()) return;
+            if (groupIndex.contains(value.toString())) return;
+            groupIndex.insert(value.toString(), groupName);
         }
     }
 
     bool ungroupedHidden = false;
+    if (rootObj.contains("ungrouped") && !rootObj.value("ungrouped").isObject()) return;
     if (rootObj.value("ungrouped").isObject()) {
+        const auto ungrouped = rootObj.value("ungrouped").toObject();
+        if (ungrouped.contains("hidden") && !ungrouped.value("hidden").isBool()) return;
         ungroupedHidden = rootObj.value("ungrouped").toObject().value("hidden").toBool(false);
     }
     if (ungroupedHidden) {
         // empty string represents ungrouped "group"
-        m_collapsedGroups.insert("");
+        collapsed.insert("");
     }
+    m_instanceGroupIndex.swap(groupIndex);
+    m_collapsedGroups.swap(collapsed);
+    m_groupNameCache.clear();
+    for (const auto& group : std::as_const(m_instanceGroupIndex)) increaseGroupCount(group);
     m_groupsLoaded = true;
     qDebug() << "Group list loaded.";
 
@@ -1108,19 +1174,7 @@ void InstanceList::on_InstFolderChanged([[maybe_unused]] const Setting& setting,
     QString instDir = m_globalSettings->get("InstanceDir").toString();
     QStringList additionalDirs = m_globalSettings->get("AdditionalInstanceDirs").toStringList();
 
-    QStringList newDirs;
-    QStringList candidates;
-    candidates << instDir << additionalDirs;
-    for (const auto& dir : candidates) {
-        if (dir.isEmpty()) {
-            continue;
-        }
-        QDir::current().mkpath(dir);
-        QString canonical = QDir(dir).canonicalPath();
-        if (!canonical.isEmpty() && !newDirs.contains(canonical)) {
-            newDirs << canonical;
-        }
-    }
+    const auto newDirs = instanceDirectories(QStringList{instDir} + additionalDirs);
 
     if (newDirs != m_instDirs) {
         if (m_groupsLoaded) {
@@ -1131,12 +1185,16 @@ void InstanceList::on_InstFolderChanged([[maybe_unused]] const Setting& setting,
         }
         m_instDirs = newDirs;
         for (const auto& dir : m_instDirs) {
-            m_watcher->addPath(dir);
+            if (QDir(dir).exists()) {
+                m_watcher->addPath(dir);
+            }
         }
         m_groupsLoaded = false;
-        beginRemoveRows(QModelIndex(), 0, count());
-        m_instances.erase(m_instances.begin(), m_instances.end());
-        endRemoveRows();
+        if (count()) {
+            beginRemoveRows(QModelIndex(), 0, count() - 1);
+            m_instances.clear();
+            endRemoveRows();
+        }
         emit instancesChanged();
     }
 }
@@ -1268,7 +1326,10 @@ QString InstanceList::getStagedInstancePath(const QString& targetDir)
         }
         root = targetDir;
     }
+    if (root.isEmpty() || !QFileInfo(root).isDir()) return {};
     const QString tempRoot = FS::PathCombine(root, ".tmp");
+    const QFileInfo staging(tempRoot);
+    if (staging.isSymLink() || staging.isJunction()) return {};
 
     QString result;
     int tries = 0;
@@ -1310,6 +1371,7 @@ bool InstanceList::commitStagedInstance(const QString& path, const InstanceTask&
         targetDir = primaryDir();
     }
 
+    if (targetDir.isEmpty() || !QFileInfo(targetDir).isDir()) return false;
     if (shouldOverride) {
         instID = instanceTask.originalInstanceID();
     } else {

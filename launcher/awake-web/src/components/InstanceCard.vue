@@ -8,9 +8,9 @@ import Icon from './Icon.vue';
 import InstanceIcon from './InstanceIcon.vue';
 import InstanceStatus from './InstanceStatus.vue';
 
-const props = defineProps<{ instance: Instance; sort: SortMode; locale: Locale; tabbable: boolean; t: (key: MessageKey) => string }>();
+const props = defineProps<{ instance: Instance; sort: SortMode; locale: Locale; tabbable: boolean; deferred?: boolean; t: (key: MessageKey) => string }>();
 const emit = defineEmits<{
-  (event: 'open'): void; (event: 'play'): void; (event: 'stop'): void; (event: 'pin'): void; (event: 'menu', button: HTMLElement): void;
+  (event: 'open'): void; (event: 'play'): void; (event: 'stop'): void; (event: 'pin'): void; (event: 'menu', button: HTMLElement): void; (event: 'reveal'): void;
 }>();
 const tabindex = computed(() => props.tabbable ? 0 : -1);
 // The extra fact is the one the library is sorted by; otherwise the version and loader say enough.
@@ -23,19 +23,20 @@ const meta = computed(() => [
 
 <template>
   <li class="instance-item instance-card" :data-id="instance.id" :class="{ 'is-running': instance.running, 'is-broken': instance.broken, 'is-pinned': instance.pinned }">
-    <button type="button" class="instance-select" :tabindex="tabindex" @click="emit('open')">
-      <InstanceIcon :url="instance.iconUrl" :name="instance.name" :size="32" />
+    <button type="button" class="instance-select" :tabindex="tabindex" @focus="deferred && emit('reveal')" @click="emit('open')">
+      <span v-if="deferred" class="icon-placeholder" aria-hidden="true"></span>
+      <InstanceIcon v-else :url="instance.iconUrl" :name="instance.name" :size="32" />
       <span class="card-copy"><span class="instance-name" :title="instance.name">{{ instance.name }}</span><span class="instance-meta">{{ meta }}</span></span>
     </button>
     <div class="card-art">
-      <CoverArt :instance="instance" sizes="320px" :icon-size="56" />
-      <InstanceStatus class="card-status" :instance="instance" :t="t" />
+      <CoverArt v-if="!deferred" :instance="instance" sizes="320px" :icon-size="56" />
+      <InstanceStatus v-if="instance.running || instance.broken || !instance.canLaunch" class="card-status" :instance="instance" :t="t" />
       <div class="card-tools">
-        <button type="button" class="art-button card-more" :tabindex="tabindex" aria-haspopup="menu" :aria-label="`${t('more')}: ${instance.name}`" :title="t('more')" @click="emit('menu', $event.currentTarget as HTMLElement)"><Icon name="more" :size="14" /></button>
-        <button type="button" class="art-button pin-toggle" :tabindex="tabindex" :aria-pressed="instance.pinned" :aria-label="`${t(instance.pinned ? 'unpin' : 'pin')}: ${instance.name}`" :title="t(instance.pinned ? 'unpin' : 'pin')" @click="emit('pin')"><Icon name="pin" :size="14" /></button>
+        <button type="button" class="art-button card-more" :tabindex="tabindex" aria-haspopup="menu" :aria-label="`${t('more')}: ${instance.name}`" :title="t('more')" @focus="deferred && emit('reveal')" @click="emit('menu', $event.currentTarget as HTMLElement)"><Icon v-if="!deferred" name="more" :size="14" /></button>
+        <button type="button" class="art-button pin-toggle" :tabindex="tabindex" :aria-pressed="instance.pinned" :aria-label="`${t(instance.pinned ? 'unpin' : 'pin')}: ${instance.name}`" :title="t(instance.pinned ? 'unpin' : 'pin')" @focus="deferred && emit('reveal')" @click="emit('pin')"><Icon v-if="!deferred" name="pin" :size="14" /></button>
       </div>
-      <button v-if="instance.running" type="button" class="art-button card-play is-stop" :tabindex="tabindex" :aria-label="`${t('kill')}: ${instance.name}`" :title="t('kill')" @click="emit('stop')"><Icon name="stop" :size="16" /></button>
-      <button v-else-if="instance.canLaunch && !instance.broken" type="button" class="art-button card-play" :tabindex="tabindex" :aria-label="`${t('play')}: ${instance.name}`" :title="t('play')" @click="emit('play')"><Icon name="play" :size="16" /></button>
+      <button v-if="instance.running" type="button" class="art-button card-play is-stop" :tabindex="tabindex" :aria-label="`${t('kill')}: ${instance.name}`" :title="t('kill')" @focus="deferred && emit('reveal')" @click="emit('stop')"><Icon v-if="!deferred" name="stop" :size="16" /></button>
+      <button v-else-if="instance.canLaunch && !instance.broken" type="button" class="art-button card-play" :tabindex="tabindex" :aria-label="`${t('play')}: ${instance.name}`" :title="t('play')" @focus="deferred && emit('reveal')" @click="emit('play')"><Icon v-if="!deferred" name="play" :size="16" /></button>
     </div>
   </li>
 </template>
@@ -49,6 +50,7 @@ const meta = computed(() => [
 .instance-select:focus-visible { outline: none; }
 .instance-select:focus-visible::after { border-radius: 14px; outline: var(--focus-ring); outline-offset: -2px; }
 .instance-select > .instance-icon { margin-top: 2px; }
+.icon-placeholder { width: 32px; height: 32px; flex: none; margin-top: 2px; }
 .card-copy { min-width: 0; flex: 1; }
 .instance-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
 .instance-meta { display: block; overflow: hidden; color: var(--text-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }

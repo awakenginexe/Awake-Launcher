@@ -142,6 +142,7 @@ if(WIN32)
     ecm_add_test(AwakeTransactions_test.cpp LINK_LIBRARIES AwakeCore Qt6::Test TEST_NAME AwakeTransactions)
     target_include_directories(AwakeTransactions PRIVATE ${CMAKE_SOURCE_DIR}/launcher)
     target_link_libraries(AwakeTransactions advapi32)
-    set_tests_properties(AwakeTransactions PROPERTIES TIMEOUT 120)
+    # The durable 305-file case contributed 62 s to a 91 s run; a prior full run took 134 s.
+    set_tests_properties(AwakeTransactions PROPERTIES TIMEOUT 300)
 endif()
 set_tests_properties(AwakeIntegration PROPERTIES TIMEOUT 60)

@@ -53,6 +53,7 @@
 #include "net/Mode.h"
 
 class MinecraftInstance;
+class Setting;
 struct PackProfileData;
 class ComponentUpdateTask;
 
@@ -63,7 +64,7 @@ class PackProfile : public QAbstractListModel {
    public:
     enum Columns { NameColumn = 0, VersionColumn, NUM_COLUMNS };
 
-    explicit PackProfile(MinecraftInstance* instance);
+    PackProfile(MinecraftInstance* instance, Setting* latestVersion);
     virtual ~PackProfile();
 
     virtual QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
@@ -101,6 +102,9 @@ class PackProfile : public QAbstractListModel {
     bool customize(int index);
 
     bool revertToBase(int index);
+
+    /// Read local versions for display without resolving dependencies or scheduling writes.
+    Result<> loadForLibrary();
 
     /// reload the list, reload all components, resolve dependencies
     Result<> reload(Net::Mode netmode);

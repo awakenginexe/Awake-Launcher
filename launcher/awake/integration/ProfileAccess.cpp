@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QScopeGuard>
+#include <QStandardPaths>
 #include <QStorageInfo>
 #ifdef Q_OS_WIN
 #include <aclapi.h>
@@ -147,6 +148,10 @@ bool createPrivateStorageDirectory(const QString& directory)
 QString coordinationBasePath()
 {
 #ifdef Q_OS_WIN
+    if (QStandardPaths::isTestModeEnabled()) {
+        const auto parent = QFileInfo(QDir::tempPath()).canonicalFilePath();
+        return parent.isEmpty() ? QString{} : parent + "/AwakeSharedCore-test";
+    }
     PWSTR value = nullptr;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &value))) return {};
     const auto parent = QFileInfo(QString::fromWCharArray(value)).canonicalFilePath(); CoTaskMemFree(value);

@@ -58,27 +58,36 @@ bool intact(const QByteArray& webp)
     return webp.size() > 16 && webp.startsWith("RIFF") && webp.sliced(8, 4) == "WEBP" && qFromLittleEndian<quint32>(webp.constData() + 4) + 8 == quint32(webp.size());
 }
 
+bool safeCache(const QString& folder)
+{
+    const auto cleaned = QDir::cleanPath(folder);
+    const QFileInfo cache(cleaned), parent(cache.absolutePath());
+    return !folder.isEmpty() && !cache.isSymLink() && !cache.isJunction() && !parent.isSymLink() && !parent.isJunction();
+}
+
 QByteArray thumbnail(const QString& source, int width, const QString& cacheFolder)
 {
     const QFileInfo info(source);
     if (!info.isFile()) return {};
     const auto name = digest(QString("%1|%2|%3|%4|%5").arg(cacheVersion, info.absoluteFilePath()).arg(info.lastModified().toMSecsSinceEpoch()).arg(info.size()).arg(width));
     QFile cached(cacheFolder + '/' + name + ".webp");
-    if (cached.open(QIODevice::ReadOnly)) {
-        const auto bytes = cached.readAll();
+    const QFileInfo target(cached);
+    const bool cacheable = safeCache(cacheFolder) && !target.isSymLink() && !target.isJunction();
+    constexpr qint64 maxBytes = 8 * 1024 * 1024;
+    const auto fileSize = target.size();
+    if (cacheable && target.isFile() && fileSize > 16 && fileSize <= maxBytes && cached.open(QIODevice::ReadOnly)) {
+        auto bytes = cached.read(fileSize);
+        const bool eof = cached.atEnd();
         cached.close();
-        if (intact(bytes)) {
-            // The file time orders the cache by last use; once a day is precise enough.
-            const auto now = QDateTime::currentDateTime();
-            if (QFileInfo(cached).lastModified().daysTo(now) > 0 && cached.open(QIODevice::ReadWrite)) cached.setFileTime(now, QFileDevice::FileModificationTime);
+        if (eof && bytes.size() == fileSize && intact(bytes)) {
+            bytes.squeeze();
             return bytes;
         }
-        cached.remove();
     }
     const auto image = readImage(source);
     if (image.isNull()) return {};
     const auto bytes = encode(crop(image, width), 82);
-    if (intact(bytes) && QDir().mkpath(cacheFolder)) {
+    if (cacheable && intact(bytes) && QDir().mkpath(cacheFolder) && safeCache(cacheFolder) && !QFileInfo(cached).isSymLink() && !QFileInfo(cached).isJunction()) {
         QSaveFile file(cached.fileName());
         if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) qWarning() << "Cover cache write failed:" << file.errorString();
     }
@@ -102,7 +111,10 @@ Covers::Covers(const QString& cacheFolder, QObject* parent) : QObject(parent), m
 {
     m_workers.setMaxThreadCount(qBound(1, QThread::idealThreadCount() / 4, 3));
     m_workers.setThreadPriority(QThread::LowPriority);
-    QTimer::singleShot(30'000, this, [this] { m_workers.start([folder = m_cacheFolder] { trim(folder); }, -1); });
+    m_trim.setSingleShot(true);
+    m_trim.setInterval(30'000);
+    connect(&m_trim, &QTimer::timeout, this, [this] { m_workers.start([folder = m_cacheFolder] { trim(folder); }, -1); });
+    m_trim.start();
 }
 
 Covers::~Covers()
@@ -137,9 +149,15 @@ void Covers::fetch(const QString& path, const Assets::Reply& reply)
     m_workers.start([this, path, id, source = *entry, width = match.captured(3).toInt(), folder = m_cacheFolder, stopping = m_stopping] {
         if (stopping->load()) return;
         const auto bytes = render(id, source.instanceRoot, source.gameRoot, width, folder);
-        QMetaObject::invokeMethod(this, [this, path, bytes] {
-            if (!bytes.isEmpty()) m_recent.insert(path, new QByteArray(bytes), bytes.size());
-            for (const auto& answer : m_waiting.take(path)) answer(Assets::imageType(bytes), bytes);
+        QMetaObject::invokeMethod(this, [this, path, id, revision = source.revision, bytes] {
+            if (!m_trim.isActive()) m_trim.start();
+            const auto entry = m_entries.constFind(id);
+            const bool current = entry != m_entries.cend() && entry->revision == revision;
+            if (current && !bytes.isEmpty()) m_recent.insert(path, new QByteArray(bytes), bytes.size());
+            for (const auto& answer : m_waiting.take(path)) {
+                if (current) answer(Assets::imageType(bytes), bytes);
+                else answer({}, {});
+            }
         }, Qt::QueuedConnection);
     }, ++m_order);
 }
@@ -164,7 +182,7 @@ bool Covers::reset(const QString& instanceRoot)
 
 void Covers::trim(const QString& cacheFolder, qint64 limit)
 {
-    if (QFileInfo(cacheFolder).isSymLink() || QFileInfo(cacheFolder).isJunction()) return;
+    if (!safeCache(cacheFolder)) return;
     static const QRegularExpression ours("^[0-9a-f]{40}\\.webp$");
     qint64 total = 0;
     for (const auto& file : QDir(cacheFolder).entryInfoList({"*.webp"}, QDir::Files | QDir::NoSymLinks, QDir::Time)) {

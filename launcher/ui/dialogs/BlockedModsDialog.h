@@ -56,6 +56,7 @@ class BlockedModsDialog : public AwakePopupDialog {
     BlockedModsDialog(QWidget* parent, const QString& title, const QString& text, QList<BlockedMod>& mods, QString hashType = "sha1");
 
     ~BlockedModsDialog() override;
+    static QString systemDownloads();
 
    protected:
     void dragEnterEvent(QDragEnterEvent* event) override;

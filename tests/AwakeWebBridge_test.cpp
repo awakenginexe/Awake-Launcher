@@ -142,6 +142,7 @@ private slots:
 #endif
     void integrationReadOnlyDiscovery()
     {
+        QCOMPARE(APPLICATION->dataRoot(), QDir::currentPath());
 #ifndef Q_OS_WIN
         QSKIP("Experimental IPC is Windows-only.");
 #endif
@@ -424,6 +425,32 @@ version="fixture-version"
             QVERIFY(!ModCatalog::safeVersion(version, "1.21.8", ModPlatform::Fabric));
         }
     }
+    void snapshotsDoNotRewriteComponentsOrRepeatTheInitialState()
+    {
+        auto* instance = APPLICATION->instances()->getInstanceById("one");
+        QVERIFY(instance);
+        auto* profile = instance->getPackProfile();
+        QVERIFY(profile);
+        QFile pack(instance->instanceRoot() + "/mmc-pack.json");
+        QVERIFY(pack.open(QIODevice::ReadOnly));
+        const auto before = pack.readAll();
+        pack.close();
+        Assets assets;
+        Bridge bridge(&assets, [](const QString&) { return true; }, [](const QString&, const QString&) { return QVariantMap{}; });
+        QSignalSpy changes(&bridge, &Bridge::stateChanged);
+        QVERIFY(!bridge.snapshot().value("instances").toList().isEmpty());
+        bridge.frontendReady();
+        bridge.setActive(true);
+        QCoreApplication::processEvents();
+        QCOMPARE(changes.count(), 0);
+        profile->saveNow();
+        QVERIFY(pack.open(QIODevice::ReadOnly));
+        QCOMPARE(pack.readAll(), before);
+        bridge.setActive(false);
+        bridge.setActive(true);
+        QTRY_COMPARE(changes.count(), 1);
+    }
+
     void messageProtocolChecksEveryCall()
     {
         Assets assets;
@@ -454,6 +481,8 @@ version="fixture-version"
         QCOMPARE(welcome.value("signals").toArray(), (QJsonArray{"stateChanged", "modalChanged", "operationFailed", "ready",
             "catalogFinished", "modProgress", "editorChanged", "editorRequested", "accountsRequested"}));
 
+        QCOMPARE(receive({{"type", "call"}, {"session", session}, {"id", 1.5}, {"method", "snapshot"}, {"args", QJsonArray{}}})
+                     .value("code").toString(), QString("arguments"));
         auto reply = call(session, 1, "selectInstance", {"one"});
         QCOMPARE(reply.value("type").toString(), QString("result"));
         QCOMPARE(reply.value("id").toInt(), 1);
@@ -470,6 +499,8 @@ version="fixture-version"
                  {"deleteLater", {}, "method"}, {"setObjectName", {"x"}, "method"}, {"stateChanged", {QJsonObject()}, "method"}, {"scheduleState", {}, "method"}})
             QCOMPARE(call(session, ++id, method, args).value("code").toString(), code);
         QCOMPARE(selected.size(), 1);
+        QCOMPARE(receive({{"type", "call"}, {"session", session}, {"id", ++id}, {"method", "snapshot"}, {"args", QJsonObject{}}})
+                     .value("code").toString(), QString("arguments"));
         QVERIFY(call("another-session", ++id, "selectInstance", {"one"}).isEmpty());
         sent.clear();
         transport.receive(QString(Transport::maxMessageSize + 1, ' '));
@@ -544,13 +575,27 @@ version="fixture-version"
             text << mode << '\n' << path << '\n';
         };
         configure("compact");
+        QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
+        QVERIFY(QDir(install.path()).mkdir("AwakeLauncherData"));
         QCOMPARE(Awake::installedDataPath(install.path(), normal), install.filePath("AwakeLauncherData"));
-        configure("custom", "D:/Minecraft Data/我的实例");
-        QCOMPARE(Awake::installedDataPath(install.path(), normal), QString("D:/Minecraft Data/我的实例"));
+        const auto custom = install.filePath("Minecraft Data/我的实例");
+        configure("custom", QDir::toNativeSeparators(custom));
+        QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
+        QVERIFY(!QFileInfo::exists(custom));
+        QVERIFY(QDir().mkpath(custom));
+        QCOMPARE(Awake::installedDataPath(install.path(), normal), custom);
+        configure("custom", install.filePath("data-location.txt"));
+        QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
+        configure("custom");
+        QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
+        configure("corrupt");
+        QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
         configure("custom", "../relative");
         QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
         configure("normal");
         QCOMPARE(Awake::installedDataPath(install.path(), normal), normal);
+        configure("compact", "ignored\nextra-line");
+        QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
     }
     void profileRefreshKeepsCapeImagesOnlyForUnchangedUrls()
     {
@@ -1522,7 +1567,8 @@ version="fixture-version"
     void blockedModsAlsoWatchSystemDownloads()
     {
         QTemporaryDir configured;
-        QTemporaryFile download(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + "/awake-download-test-XXXXXX.jar");
+        QVERIFY(QDir().mkpath(BlockedModsDialog::systemDownloads()));
+        QTemporaryFile download(BlockedModsDialog::systemDownloads() + "/awake-download-test-XXXXXX.jar");
         QVERIFY(download.open());
         download.write("verified-file");
         download.flush();
@@ -1744,6 +1790,7 @@ version="fixture-version"
         QCOMPARE(dto.value("loader").toString(), QString("Fabric"));
         QCOMPARE(dto.value("loaderVersion").toString(), QString("0.16.14"));
         QVERIFY(dto.value("iconUrl").toString().startsWith("awake://ui/images/"));
+        QCOMPARE(instances.first().toMap().value("iconUrl"), instances.last().toMap().value("iconUrl"));
         QVERIFY(!dto.contains("gameRoot"));
         QVERIFY(!dto.contains("settings"));
         QVERIFY(bridge.selectInstance("one").value("ok").toBool());
@@ -2096,6 +2143,7 @@ static void writeFile(const QString& path, const QByteArray& bytes)
 #include "NativeTestAccounts.h"
 int main(int argc, char** argv)
 {
+    QStandardPaths::setTestModeEnabled(true);
     const auto original = QDir::currentPath();
     QDir().mkpath(original + "/.validation");
     QTemporaryDir data(original + "/.validation/awake-bridge-XXXXXX");

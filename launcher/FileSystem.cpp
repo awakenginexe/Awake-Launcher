@@ -76,6 +76,8 @@
 #include <objbase.h>
 #include <shlobj.h>
 #else
+#include <cerrno>
+#include <sys/stat.h>
 #include <utime.h>
 #endif
 
@@ -333,6 +335,17 @@ bool updateTimestamp(const QString& filename)
 #else
     QByteArray filenameBA = QFile::encodeName(filename);
     return (utime(filenameBA.data(), nullptr) == 0);
+#endif
+}
+
+bool isFileMissing(const QString& path)
+{
+#ifdef Q_OS_WIN
+    const auto nativePath = QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath()).toStdWString();
+    return GetFileAttributesW(nativePath.c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND;
+#else
+    struct stat info;
+    return lstat(QFile::encodeName(path).constData(), &info) != 0 && errno == ENOENT && QFileInfo(QFileInfo(path).absolutePath()).isDir();
 #endif
 }
 
