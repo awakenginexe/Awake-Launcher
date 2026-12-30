@@ -14,8 +14,8 @@ QString frontendLocale(QString locale);
 QString nativeLocale(QString locale);
 
 struct InstanceData {
-    QString id, name, group, minecraftVersion, loader, loaderVersion, iconUrl;
-    bool pinned = false, canLaunch = false, running = false, broken = false, managerLinked = false, managerShared = false;
+    QString id, name, group, minecraftVersion, loader, loaderVersion, iconUrl, coverUrl;
+    bool pinned = false, canLaunch = false, running = false, broken = false, managerLinked = false, managerShared = false, customCover = false;
     qint64 lastLaunch = 0, lastTimePlayed = 0, totalTimePlayed = 0;
 };
 QVariantMap instanceDto(const InstanceData& instance);

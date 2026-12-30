@@ -10,12 +10,18 @@ const char Assets::contentSecurityPolicy[] =
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-QString Assets::putImage(const QByteArray& png)
+QByteArray Assets::imageType(const QByteArray& bytes) 
 {
-    if (png.isEmpty() || png.size() > 16 * 1024 * 1024)
+    if (bytes.isEmpty()) return {};
+    return bytes.startsWith("RIFF") ? "image/webp" : "image/png";
+}
+
+QString Assets::putImage(const QByteArray& image)
+{
+    if (image.isEmpty() || image.size() > 16 * 1024 * 1024)
         return {};
     const auto path = "/images/" + QUuid::createUuid().toString(QUuid::Id128) + ".png";
-    m_images.insert(path, png);
+    m_images.insert(path, image);
     return "awake://ui" + path;
 }
 
@@ -26,8 +32,9 @@ void Assets::fetch(const QUrl& url, const Reply& reply)
     if (!internalUrl(url)) return reply({}, {});
     const auto resource = resourcePath(url);
     if (resource.isEmpty()) {
+        if (m_covers && url.path().startsWith("/covers/")) return m_covers(url.path(), reply);
         const auto image = m_images.value(url.path());
-        return reply(image.isEmpty() ? QByteArray() : QByteArray("image/png"), image);
+        return reply(imageType(image), image);
     }
     QFile file(resource);
     if (!file.open(QIODevice::ReadOnly)) return reply({}, {});

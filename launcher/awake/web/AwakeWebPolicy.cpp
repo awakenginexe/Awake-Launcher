@@ -27,7 +27,7 @@ QString resourcePath(const QUrl& url)
 bool internalUrl(const QUrl& url)
 {
     if (!resourcePath(url).isEmpty()) return true;
-    static const QRegularExpression image("^/images/[a-f0-9]{16,32}\\.png$");
+    static const QRegularExpression image("^/(images/[a-f0-9]{16,32}\\.png|covers/[a-f0-9]{32}-[0-9]{1,9}/(320|640|1280)\\.webp)$");
     return originAllowed(url) && image.match(url.path(QUrl::FullyEncoded)).hasMatch();
 }
 
@@ -100,7 +100,7 @@ QString nativeLocale(QString locale)
 QVariantMap instanceDto(const InstanceData& i)
 {
     return {{"id", i.id}, {"name", i.name}, {"group", i.group}, {"minecraftVersion", i.minecraftVersion},
-            {"loader", i.loader}, {"loaderVersion", i.loaderVersion}, {"iconUrl", i.iconUrl}, {"pinned", i.pinned},
+            {"loader", i.loader}, {"loaderVersion", i.loaderVersion}, {"iconUrl", i.iconUrl}, {"coverUrl", i.coverUrl}, {"customCover", i.customCover}, {"pinned", i.pinned},
             {"canLaunch", i.canLaunch}, {"running", i.running}, {"broken", i.broken}, {"managerLinked", i.managerLinked}, {"managerShared", i.managerShared},
             {"lastLaunch", i.lastLaunch}, {"lastTimePlayed", i.lastTimePlayed >= 0 ? QVariant::fromValue(i.lastTimePlayed) : QVariant{}},
             {"totalTimePlayed", i.totalTimePlayed}};

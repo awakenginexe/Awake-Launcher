@@ -4,6 +4,7 @@
 #include <QFutureWatcher>
 #include <QtConcurrentRun>
 #include <QUuid>
+#include "AwakeCovers.h"
 #include "AwakeSkinManager.h"
 #include "AwakeWebAssets.h"
 #include "AwakeWebPolicy.h"
@@ -47,7 +48,7 @@
 namespace Awake::Web {
 namespace {
 QVariantMap success() { return {{"ok", true}}; }
-struct ArtworkResult { QByteArray png; QString path; QString error; bool fallback = false; };
+struct ArtworkResult { QByteArray bytes; QString path; QString error; bool fallback = false; };
 QString componentVersion(const ComponentPtr& component)
 {
     if (!component) return {};
@@ -69,6 +70,11 @@ Bridge::Bridge(Assets* assets, Select select, Action action, QObject* parent, Gp
     connect(m_skins, &Skins::finished, this, &Bridge::catalogFinished);
     connect(m_skins, &Skins::changed, this, &Bridge::scheduleState);
     connect(m_skins, &Skins::modalChanged, this, &Bridge::setModalActive);
+    m_covers = new Covers(APPLICATION->dataRoot() + "/cache/awake-covers", this);
+    if (assets) assets->setCovers([covers = QPointer(m_covers)](const QString& path, const Assets::Reply& reply) {
+        if (covers) covers->fetch(path, reply);
+        else reply({}, {});
+    });
     m_artworkTimer = new QTimer(this);
     m_artworkTimer->setObjectName("awakeArtworkTimer");
     m_artworkTimer->setInterval(60'000);
@@ -148,7 +154,11 @@ void Bridge::observeInstances()
             connect(profile, &QAbstractItemModel::rowsInserted, this, [this] { scheduleState(); });
             connect(profile, &QAbstractItemModel::rowsRemoved, this, [this] { scheduleState(); });
         }
-        connect(instance, &BaseInstance::runningStatusChanged, this, [this] { scheduleState(); });
+        connect(instance, &BaseInstance::runningStatusChanged, this, [this, instance](bool running) {
+            // The player may have taken screenshots.
+            if (!running) m_covers->refresh(instance->id());
+            scheduleState();
+        });
         connect(instance, &QObject::destroyed, this, [this, instance] { m_observed.remove(instance); scheduleState(); });
     }
 }
@@ -186,6 +196,9 @@ QVariantMap Bridge::snapshot()
         data.name = instance->name();
         data.group = instances->getInstanceGroup(data.id);
         data.iconUrl = iconUrl(instance);
+        const auto cover = m_covers->cover(data.id, instance->instanceRoot(), [instance] { return instance->gameRoot(); });
+        data.coverUrl = cover.url;
+        data.customCover = cover.custom;
         data.pinned = pins.contains(data.id);
         data.canLaunch = instance->canLaunch();
         data.managerLinked = instance->isManagerLinked() && !instance->isManagerShared();
@@ -786,6 +799,36 @@ QVariantMap Bridge::browseArchive(const QString& requestId)
     return success();
 }
 
+QVariantMap Bridge::coverCommand(const QString& requestId, const QString& instanceId, const QString& command)
+{
+    const auto* instance = APPLICATION->instances()->getInstanceById(instanceId);
+    if (!m_active || m_actionPending || m_modalActive || requestId.isEmpty() || requestId.size() > 64 || !instance || (command != "browse" && command != "reset"))
+        return {{"ok", false}, {"error", tr("Finish the current native action first.")}};
+    if (instance->isManagerLinked()) return {{"ok", false}, {"error", tr("Files of this instance are managed in Awake Modpack Manager.")}};
+    m_actionPending = true;
+    QTimer::singleShot(0, this, [this, requestId, instanceId, command, root = instance->instanceRoot()] {
+        const auto finish = [this, requestId, instanceId](bool ok, const QString& error) {
+            m_actionPending = false;
+            m_covers->refresh(instanceId);
+            scheduleState();
+            emit catalogFinished(requestId, ok ? QVariantMap{{"ok", true}} : QVariantMap{{"ok", false}, {"error", error}});
+        };
+        if (command == "reset") return finish(Covers::reset(root), tr("The cover image is in use. Try again."));
+        setModalActive(true);
+        const auto file = QFileDialog::getOpenFileName(nullptr, tr("Choose a cover image"), {}, tr("Images (*.png *.jpg *.jpeg *.webp *.bmp)"));
+        setModalActive(false);
+        if (file.isEmpty()) {
+            m_actionPending = false;
+            emit catalogFinished(requestId, {{"ok", true}, {"canceled", true}});
+            return;
+        }
+        QtConcurrent::run([root, file] { return Covers::setCustom(root, file); }).then(this, [finish](bool stored) {
+            finish(stored, tr("This image could not be used. Choose a PNG, JPEG or WebP picture."));
+        });
+    });
+    return success();
+}
+
 QVariantMap Bridge::localInstances(const QString& requestId, const QString& source, bool browse)
 {
     const QSet<QString> sources{"auto", "curseforge", "atlauncher", "prism", "multimc", "ftb", "custom"};
@@ -952,10 +995,10 @@ void Bridge::loadArtwork(const QString& id)
         const auto result = watcher->result();
         watcher->deleteLater();
         if (!m_active || !m_assets || generation != m_artworkGeneration || id != m_artworkId || !APPLICATION->instances()->getInstanceById(id)) return;
-        if (result.png.isEmpty() && !result.fallback) return;
+        if (result.bytes.isEmpty() && !result.fallback) return;
         const auto previousUrl = m_artworkUrl;
         m_artworkPath = result.path;
-        m_artworkUrl = result.fallback ? QStringLiteral("awake://ui/assets/minecraft-background.png") : m_assets->putImage(result.png);
+        m_artworkUrl = result.fallback ? QStringLiteral("awake://ui/assets/minecraft-background.png") : m_assets->putImage(result.bytes);
         if (m_artworkUrl == previousUrl) return;
         if (previousUrl.startsWith("awake://ui/images/")) m_assets->removeImage(previousUrl);
         emit artworkChanged(id, m_artworkUrl, result.error);
@@ -971,9 +1014,10 @@ void Bridge::loadArtwork(const QString& id)
         result.fallback = artwork.path.startsWith(":/");
         if (result.fallback) return result;
         result.path = artwork.path;
-        QBuffer buffer(&result.png);
+        QBuffer buffer(&result.bytes);
         buffer.open(QIODevice::WriteOnly);
-        if (!artwork.image.save(&buffer, "PNG")) result.error = QObject::tr("The screenshot could not be prepared for display.");
+        // WebP is many times smaller and quicker here than PNG, which stays the fallback where Qt lacks the plugin.
+        if (!artwork.image.save(&buffer, "WEBP", 85) && !artwork.image.save(&buffer, "PNG")) result.error = QObject::tr("The screenshot could not be prepared for display.");
         return result;
     }));
 }

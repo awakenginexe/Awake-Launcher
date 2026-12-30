@@ -95,6 +95,7 @@ ecm_add_test(Commandline_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_M
     TEST_NAME Commandline)
 
 if(Launcher_ENABLE_AWAKE_WEB)
+    ecm_add_test(AwakeCovers_test.cpp LINK_LIBRARIES Launcher_logic Qt6::Test TEST_NAME AwakeCovers)
     ecm_add_test(AwakeWebPolicy_test.cpp ../launcher/awake/web/AwakeWebPolicy.cpp
         LINK_LIBRARIES Qt6::Core Qt6::Test TEST_NAME AwakeWebPolicy)
     target_include_directories(AwakeWebPolicy PRIVATE ${CMAKE_SOURCE_DIR}/launcher)

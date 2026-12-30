@@ -14,10 +14,15 @@ public:
     using Reply = std::function<void(const QByteArray& mime, const QByteArray& bytes)>;
     static const char contentSecurityPolicy[];
     using QObject::QObject;
-    QString putImage(const QByteArray& png);
+    static QByteArray imageType(const QByteArray& bytes);
+    // PNG or WebP
+    QString putImage(const QByteArray& image);
     void removeImage(const QString& url);
     void fetch(const QUrl& url, const Reply& reply);
+    // Answers "/covers/..."; it may reply later.
+    void setCovers(std::function<void(const QString& path, const Reply& reply)> covers) { m_covers = std::move(covers); }
 private:
+    std::function<void(const QString&, const Reply&)> m_covers;
     QHash<QString, QByteArray> m_images;
 };
 }  // namespace Awake::Web

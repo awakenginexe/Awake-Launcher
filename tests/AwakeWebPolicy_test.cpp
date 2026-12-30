@@ -21,6 +21,10 @@ private slots:
         QVERIFY(internalUrl(QUrl("awake://ui/images/0123456789abcdef.png")));
         QVERIFY(!internalUrl(QUrl("awake://ui/images/../../secret.png")));
         QVERIFY(!internalUrl(QUrl("awake://ui/images/secret.png")));
+        QVERIFY(internalUrl(QUrl("awake://ui/covers/0123456789abcdef0123456789abcdef-12/640.webp")));
+        for (const auto* bad : {"awake://ui/covers/0123456789abcdef0123456789abcdef-12/641.webp", "awake://ui/covers/pack-1/640.webp",
+                                "awake://ui/covers/0123456789abcdef0123456789abcdef-1/../640.webp", "awake://ui/covers/0123456789abcdef0123456789abcdef-1%2f640.webp"})
+            QVERIFY2(!internalUrl(QUrl(bad)), bad);
     }
     void commandBoundary()
     {
@@ -56,7 +60,8 @@ private slots:
         instance.lastTimePlayed = 12;
         instance.totalTimePlayed = 42;
         auto dto = instanceDto(instance);
-        QCOMPARE(dto.size(), 16);
+        QCOMPARE(dto.size(), 18);
+        QVERIFY(dto.contains("coverUrl") && !dto.value("customCover").toBool());
         QCOMPARE(dto.value("managerLinked").toBool(), false);
         instance.managerLinked = true;
         QVERIFY(instanceDto(instance).value("managerLinked").toBool());

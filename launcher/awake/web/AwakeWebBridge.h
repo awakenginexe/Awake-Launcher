@@ -21,6 +21,7 @@ class PackCatalog;
 class ModCatalog;
 class InstanceEditor;
 class Skins;
+class Covers;
 class Bridge final : public QObject {
     Q_OBJECT
 public:
@@ -55,6 +56,8 @@ public:
     Q_INVOKABLE QVariantMap modCancel(const QString& requestId);
     Q_INVOKABLE QVariantMap minecraftVersions(const QString& requestId);
     Q_INVOKABLE QVariantMap browseArchive(const QString& requestId);
+    // "browse" lets the player choose a cover image, "reset" goes back to the automatic one.
+    Q_INVOKABLE QVariantMap coverCommand(const QString& requestId, const QString& instanceId, const QString& command);
     Q_INVOKABLE QVariantMap localInstances(const QString& requestId, const QString& source, bool browse);
     InstanceTask* localImportTask(const QString& id, QString* error);
     Q_INVOKABLE QVariantMap instanceDetails(const QString& id, const QString& section);
@@ -95,6 +98,7 @@ private:
     ModCatalog* m_modCatalog = nullptr;
     InstanceEditor* m_instanceEditor = nullptr;
     Skins* m_skins = nullptr;
+    Covers* m_covers = nullptr;
     Task::Ptr m_minecraftTask;
     Task::Ptr m_javaTask;
     Task::Ptr m_packLinkTask;
