@@ -1,128 +1,66 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
-import type { AccountItem } from '../features/library/model.ts';
+import { nextTick, ref } from 'vue';
+import type { AccountItem, Action } from '../features/library/model.ts';
 import type { MessageKey } from '../i18n/catalogs.ts';
+import AppDialog from './AppDialog.vue';
+import Icon from './Icon.vue';
 
-const props = defineProps<{
-  accounts: AccountItem[];
-  t: (key: MessageKey) => string;
-}>();
+defineProps<{ accounts: AccountItem[]; busy: boolean; t: (key: MessageKey) => string }>();
+const emit = defineEmits<{ (e: 'close'): void; (e: 'action', name: Action, id?: string): void; (e: 'skins', id: string): void }>();
+const username = ref('');
+const addingOffline = ref(false);
+const offlineInput = ref<HTMLInputElement>();
+const removing = ref('');
 
-const emit = defineEmits<{
-  (e: 'close'): void;
-  (e: 'add-microsoft'): void;
-  (e: 'add-offline', username: string): void;
-  (e: 'set-active', id: string): void;
-  (e: 'remove', id: string): void;
-  (e: 'refresh', id: string): void;
-  (e: 'skins', id: string): void;
-}>();
-
-const offlineUsername = ref('');
-const isAddingOffline = ref(false);
-const dialog = ref<HTMLElement>();
-const previousFocus = document.activeElement as HTMLElement | null;
-onMounted(() => dialog.value?.querySelector<HTMLButtonElement>('.btn-primary')?.focus());
-onUnmounted(() => { if (previousFocus?.isConnected) previousFocus.focus(); });
-function trapFocus(event: KeyboardEvent) {
-  if (event.key !== 'Tab') return;
-  const controls = [...(dialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? [])];
-  const first = controls[0], last = controls.at(-1);
-  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-}
-
+function addOffline() { addingOffline.value = true; void nextTick(() => offlineInput.value?.focus()); }
 function submitOffline() {
-  const name = offlineUsername.value.trim();
+  const name = username.value.trim();
   if (!name) return;
-  emit('add-offline', name);
-  offlineUsername.value = '';
-  isAddingOffline.value = false;
+  emit('action', 'addOffline', name);
+  username.value = ''; addingOffline.value = false;
 }
+function remove(id: string) { removing.value = ''; emit('action', 'removeAccount', id); }
 </script>
 
 <template>
-  <div class="modal-overlay" @click.self="emit('close')">
-    <div ref="dialog" class="modal-dialog glass-surface" role="dialog" aria-modal="true" :aria-label="t('accounts')" @keydown="trapFocus">
-      <header class="modal-header">
-        <div class="modal-title-group">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-            <circle cx="12" cy="7" r="4" />
-          </svg>
-          <h2>{{ t('accounts') }}</h2>
-        </div>
-        <button class="modal-close-btn" :aria-label="t('close')" @click="emit('close')">✕</button>
-      </header>
-
-      <div class="modal-body">
-        <div v-if="!accounts.length" class="empty-accounts">
-          <div class="empty-icon-badge">
-            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-              <circle cx="12" cy="7" r="4" />
-            </svg>
-          </div>
-          <h3>{{ t('noAccountsYet') }}</h3>
-          <p>{{ t('noAccountsHint') }}</p>
-        </div>
-
-        <ul v-else class="account-card-list">
-          <li v-for="acc in accounts" :key="acc.id" class="account-card" :class="{ 'is-active': acc.active }">
-            <div class="account-avatar">
-              <img v-if="acc.headUrl" class="account-skin-head" :src="acc.headUrl" alt="" width="36" height="36" /><span v-else class="avatar-letter">{{ acc.name.slice(0, 1).toUpperCase() }}</span>
-            </div>
-            <div class="account-details">
-              <div class="account-title-row">
-                <span class="account-player-name">{{ acc.name }}</span>
-                <span v-if="acc.active" class="active-tag">{{ t('activeBadge') }}</span>
-              </div>
-              <span class="account-type-badge" :class="acc.type">{{ acc.type === 'microsoft' ? 'Microsoft' : 'Offline' }}</span>
-            </div>
-            <div class="account-card-actions">
-              <button class="btn-subtle" @click="emit('skins', acc.id)">{{ t('skins') }}</button>
-              <button v-if="!acc.active" class="btn-subtle" @click="emit('set-active', acc.id)">{{ t('setActive') }}</button>
-              <button class="btn-icon" :title="t('refreshAccount')" @click="emit('refresh', acc.id)">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-                </svg>
-              </button>
-              <button class="btn-icon danger" :title="t('removeAccount')" @click="emit('remove', acc.id)">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                </svg>
-              </button>
-            </div>
-          </li>
-        </ul>
-
-        <div v-if="isAddingOffline" class="inline-offline-box">
-          <input
-            v-model="offlineUsername"
-            type="text"
-            :placeholder="t('enterUsername')"
-            class="styled-input"
-            autofocus
-            @keydown.enter="submitOffline"
-            @keydown.esc="isAddingOffline = false"
-          />
-          <button class="btn-primary" :disabled="!offlineUsername.trim()" @click="submitOffline">{{ t('addOffline') }}</button>
-          <button class="btn-subtle" @click="isAddingOffline = false">{{ t('cancel') }}</button>
-        </div>
-      </div>
-
-      <footer class="modal-footer">
-        <button class="btn-primary" @click="emit('add-microsoft')">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-            <path d="M2 3h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z" />
-          </svg>
-          {{ t('addMicrosoft') }}
-        </button>
-        <button v-if="!isAddingOffline" class="btn-subtle" @click="isAddingOffline = true">
-          {{ t('addOffline') }}
-        </button>
-      </footer>
-    </div>
-  </div>
+  <AppDialog class="accounts-dialog" :title="t('accounts')" :t="t" @close="emit('close')">
+    <p v-if="!accounts.length" class="secondary accounts-empty">{{ t('noAccountsHint') }}</p>
+    <ul v-else class="rows">
+      <li v-for="account in accounts" :key="account.id" class="row account-row" :class="{ 'is-active': account.active }">
+        <img v-if="account.headUrl" class="account-skin-head pixel-art" :src="account.headUrl" alt="" width="36" height="36" /><span v-else class="account-no-head"><Icon name="user" :size="18" /></span>
+        <div class="row-copy"><strong>{{ account.name }}</strong><p>{{ account.type === 'microsoft' ? 'Microsoft' : t('offlineAccount') }}</p></div>
+        <template v-if="removing === account.id">
+          <button type="button" class="button button-quiet" @click="removing = ''">{{ t('cancel') }}</button>
+          <button type="button" class="button button-danger account-remove-confirm" :disabled="busy" @click="remove(account.id)">{{ t('removeAccount') }}</button>
+        </template>
+        <template v-else>
+          <span v-if="account.active" class="tag account-active"><Icon name="check" :size="12" />{{ t('activeBadge') }}</span>
+          <button v-else type="button" class="button account-use" :disabled="busy" @click="emit('action', 'setDefaultAccount', account.id)">{{ t('setActive') }}</button>
+          <button type="button" class="icon-button account-skins" :aria-label="`${t('skins')}: ${account.name}`" :title="t('skins')" @click="emit('skins', account.id)"><Icon name="skins" :size="16" /></button>
+          <button type="button" class="icon-button account-refresh" :disabled="busy" :aria-label="`${t('refreshAccount')}: ${account.name}`" :title="t('refreshAccount')" @click="emit('action', 'refreshAccount', account.id)"><Icon name="refresh" :size="16" /></button>
+          <button type="button" class="icon-button account-remove" :disabled="busy" :aria-label="`${t('removeAccount')}: ${account.name}`" :title="t('removeAccount')" @click="removing = account.id"><Icon name="trash" :size="16" /></button>
+        </template>
+      </li>
+    </ul>
+    <form v-if="addingOffline" class="offline-form" @submit.prevent="submitOffline">
+      <input ref="offlineInput" v-model="username" class="field offline-name" :aria-label="t('enterUsername')" :placeholder="t('enterUsername')" autocomplete="off" spellcheck="false" />
+      <button type="button" class="button button-quiet" @click="addingOffline = false">{{ t('cancel') }}</button>
+      <button type="submit" class="button" :disabled="busy || !username.trim()">{{ t('addOffline') }}</button>
+    </form>
+    <template #footer>
+      <button v-if="!addingOffline" type="button" class="button button-quiet add-offline" @click="addOffline">{{ t('addOffline') }}</button>
+      <button type="button" class="button button-primary add-microsoft" data-autofocus :disabled="busy" @click="emit('action', 'addMicrosoft')"><Icon name="microsoft" :size="15" />{{ t('addMicrosoft') }}</button>
+    </template>
+  </AppDialog>
 </template>
-<style scoped>.account-skin-head { image-rendering: pixelated; object-fit: contain; }</style>
+
+<style scoped>
+.account-row { gap: 6px; }
+.account-row > .row-copy { padding: 0 8px; }
+.account-skin-head, .account-no-head { border-radius: 4px; }
+.account-no-head { display: grid; place-items: center; width: 36px; height: 36px; background: var(--raised); color: var(--text-secondary); }
+.account-active { margin-right: 6px; color: var(--text); }
+.account-use { margin-right: 6px; }
+.offline-form { display: flex; gap: 8px; margin-top: 16px; }
+.accounts-empty { padding: 12px 0 8px; }
+</style>

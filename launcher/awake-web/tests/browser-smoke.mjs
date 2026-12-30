@@ -1,1188 +1,1108 @@
-import { createServer } from 'node:http';
-import { readFile, mkdir } from 'node:fs/promises';
-import { resolve, extname } from 'node:path';
-import { createRequire } from 'node:module';
+// Drives the built page in a real browser against the mock host in fixture.mjs: npm run build && npm run test:browser [name pattern]
 import assert from 'node:assert/strict';
+import { catalogs } from '../src/i18n/catalogs.ts';
+import { start } from './fixture.mjs';
 
-const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.AWAKE_TEST_PLAYWRIGHT || 'playwright');
-// Only this test server supplies a fixture transport. Production uses Qt and live provider APIs.
-const fixture = `(() => {
-  const options = new URLSearchParams(location.search);
-  if (options.has('disconnected')) return;
-  const signal = () => ({ listeners: [], connect(fn) { this.listeners.push(fn); }, disconnect(fn) { this.listeners = this.listeners.filter(item => item !== fn); }, emit(...args) { this.listeners.forEach(fn => fn(...args)); } });
-  const count = Number(options.get('count') ?? 50);
-  const state = { instances: Array.from({length: count}, (_, i) => ({id: 'fixture-' + i, name: 'Test fixture ' + String(i).padStart(2, '0'), group: i % 2 ? 'Test group' : '', minecraftVersion: '1.21.1', loader: '', loaderVersion: '', iconUrl: '', pinned: false, canLaunch: true, running: false, broken: false, lastLaunch: 0, totalTimePlayed: 0})), selectedId: count ? 'fixture-0' : '', locale: options.get('locale') || 'en_US', reducedMotion: false, compact: false, sortMode: 'Name', accountName: '' };
-  state.totalMemoryMb = Number(options.get('ram') || 32768);
-  state.deletion = {active:options.has('deleting'),id:'fixture-0',name:'Deleting fixture instance'};
-  state.launcherSettings = {maxMem:8192,minMem:512,jvmPreset:'balanced',jvmArgs:'',version:'0.5.0'};
-  state.updates = {status: options.get('updateStatus') || 'idle', currentVersion:'0.3.0', latestVersion:'0.5.0', notes:'Browser test fixture: improved launcher updates. <script>window.__unsafeNotes = true</script>', error:'Network error fixture', automatic:true, canInstall:!options.has('portable'), progress:43, portable:options.has('portable'), presentation:options.has('updates') ? 1 : 0, setupUrl:'https://github.com/awakenginexe/Awake-Launcher/releases/download/v0.5.0/Awake-Launcher-v0.5.0-Windows-x64-Setup.exe', portableUrl:'https://github.com/awakenginexe/Awake-Launcher/releases/download/v0.5.0/Awake-Launcher-v0.5.0-Windows-x64.zip', releaseUrl:'https://github.com/awakenginexe/Awake-Launcher/releases/tag/v0.5.0'};
-  const host = {
-    openUpdateDownload(kind, cb) { window.__nativeTest.calls.push(['openUpdateDownload',kind]); cb({ok:true}); },
-    setAutomaticUpdates(enabled, cb) { state.updates.automatic = enabled; this.stateChanged.emit(structuredClone(state)); cb({ok:true}); },
-    acknowledgeUpdateNotification(cb) { window.__nativeTest.calls.push(['acknowledgeUpdateNotification']); cb({ok:true}); },
-    gpuSettings(request, cb) {
-      const result = {ok:true,supported:true,mode:state.gpuMode || 'automatic',devices:[{name:'NVIDIA GeForce RTX 3070 Ti'},{name:'Intel UHD Graphics 770'}].slice(0,Number(options.get('gpuCount') || 2)),powerSavingName:'Intel UHD Graphics 770',highPerformanceName:'NVIDIA GeForce RTX 3070 Ti'};
-      if (typeof request === 'function') request(result);
-      else { window.__nativeTest.calls.push(['gpuSettings',request]); cb({ok:true}); queueMicrotask(() => { state.gpuReady=true; this.catalogFinished.emit(request,result); }); }
-    },
-    setGpuPreference(mode, cb) { if (state.failGpuSave) { cb({ok:false,error:'GPU save failure fixture'}); return; } state.gpuMode = mode; state.gpuSeen = true; window.__nativeTest.calls.push(['setGpuPreference',mode]); this.gpuSettings(cb); },
-    openGpuSettings(cb) { window.__nativeTest.calls.push(['openGpuSettings']); cb({ok:true}); },
-    javaSettings(id, cb) { window.__nativeTest.calls.push(['javaSettings',id]); cb(structuredClone(id ? window.__nativeTest.instanceJava : window.__nativeTest.globalJava)); },
-    setJavaProfile(id, profile, cb) {
-      window.__nativeTest.calls.push(['setJavaProfile', id, profile]);
-      const data = id ? window.__nativeTest.instanceJava : window.__nativeTest.globalJava;
-      data.profile = profile === 'inherit' ? window.__nativeTest.globalJava.profile : profile; data.inherited = profile === 'inherit';
-      cb(structuredClone(data));
-    },
-    browseJava(request, id, cb) {
-      window.__nativeTest.calls.push(['browseJava', id]); cb({ok:true});
-      const data = id ? window.__nativeTest.instanceJava : window.__nativeTest.globalJava;
-      data.profile = 'custom'; data.inherited = false; data.path = 'C:/fixture-java/bin/javaw.exe'; data.version = '21';
-      this.catalogFinished.emit(request, structuredClone(data));
-    },
-    stateChanged: signal(), artworkChanged: signal(), operationFailed: signal(), catalogFinished: signal(), editorChanged: signal(), editorRequested: signal(), accountsRequested: signal(),
-    instanceDetails(id, section, cb) {
-      window.__nativeTest.calls.push(['instanceDetails', id, section]);
-      const editor = window.__nativeTest.editor;
-      if (editor.failSection === section) { cb({ok:false,error:'Fixture editor read failed'}); return; }
-      const deliver = () => cb({ok:true, name:'Test fixture', section, pack:section === 'versions' ? editor.pack : undefined, running:Boolean(editor.running) || section === 'log', rows:section === 'mods' ? editor.mods : section === 'versions' ? [{id:'minecraft',name:'Minecraft',detail:'1.21.1'}] : [], text:section === 'notes' ? editor.notes : section === 'log' ? editor.log : '', settings:section === 'settings' ? editor.settings : undefined,jvmConfig:{local:editor.localJvm || {jvmPreset:'custom',jvmArgs:''},global:{jvmPreset:state.launcherSettings.jvmPreset,jvmArgs:state.launcherSettings.jvmArgs}}});
-      if (editor.holdSection === section) (editor.pending ??= []).push(deliver);
-      else deliver();
-    },
-    instanceCommand(id, command, payload, cb) {
-      window.__nativeTest.calls.push(['instanceCommand', id, command, payload]);
-      const editor = window.__nativeTest.editor;
-      if (command === 'saveSettings' && editor.saveFailure) { cb(editor.saveFailure); return; }
-      if (command === 'saveNotes') editor.notes = payload;
-      if (command === 'saveSettings') {
-        if (!payload.useGlobalJvmArgs) editor.localJvm = {jvmPreset:payload.jvmPreset,jvmArgs:payload.jvmArgs};
-        editor.settings = payload.useGlobalJvmArgs ? {...payload,jvmPreset:state.launcherSettings.jvmPreset,jvmArgs:state.launcherSettings.jvmArgs} : payload;
-      }
-      if (command === 'toggleMod') editor.mods.find(row => row.id === payload.id).enabled = payload.enabled;
-      if (command === 'removeFile') editor.mods = editor.mods.filter(row => row.id !== payload.id);
-      if (command === 'clearLog') editor.log = '';
-      cb({ok:true});
-    },
-    snapshot(cb) { cb(structuredClone(state)); },
-    frontendReady(cb) { this.artworkChanged.emit(state.selectedId, '', ''); cb(); },
-    selectInstance(id, cb) { state.selectedId = id; this.stateChanged.emit(structuredClone(state)); this.artworkChanged.emit(id, '', ''); cb({ok:true}); },
-    launchInstance(id, cb) { if (options.has('gpuDiscovery') && !state.gpuReady && !state.gpuSeen) { cb({ok:true,gpuDiscoveryRequired:true}); return; } if (options.has('gpuPrompt') && !state.gpuSeen && Number(options.get('gpuCount') || 2) > 1) { this.gpuSettings(gpuSettings => cb({ok:true,gpuChoiceRequired:true,gpuSettings})); return; } window.__nativeTest.calls.push(['launch', id]); cb({ok:true}); },
-    invokeAction(action, id, cb) { window.__nativeTest.calls.push([action, id]); if (action === 'checkForUpdates') { state.updates.presentation++; state.updates.status = 'checking'; this.stateChanged.emit(structuredClone(state)); setTimeout(() => {state.updates.status = 'upToDate'; this.stateChanged.emit(structuredClone(state));}, 200); } cb({ok:true}); },
-    setPreference(key, value, cb) {
-      window.__nativeTest.calls.push(['preference', key, value]);
-      if (key === 'pin') state.instances.find(i => i.id === value.id).pinned = value.pinned;
-      else if (key === 'language') state.locale = value;
-      else if (key === 'maxMem' || key === 'minMem' || key === 'jvmArgs' || key === 'jvmPreset') state.launcherSettings[key] = value;
-      else state[key] = value;
-      this.stateChanged.emit(structuredClone(state)); cb({ok:true});
-    },
-    minecraftVersions(id, cb) { cb({ok:true}); this.catalogFinished.emit(id, {ok:true, minecraftVersions:[{version:'1.21.1',released:'2024-08-08',type:'release',recommended:true}]}); },
-    searchPacks(id, provider, query, offset, cb) {
-      window.__nativeTest.calls.push(['searchPacks', provider, query, offset]); cb({ok:true});
-      setTimeout(() => this.catalogFinished.emit(id, query === 'fail' ? {ok:false,error:'Test provider unavailable'} : {ok:true,hasMore:offset === 0,packs:query === 'empty' ? [] : [{id:provider + '-' + offset,name:provider + ' API fixture ' + offset,author:'Test API',description:'Fixture for real bridge wiring',downloads:'42',icon:'',minecraft:'1.21.1',loader:'Fabric'}]}), query === 'slow' ? 1000 : 20);
-    },
-    packVersions(id, provider, packId, cb) { cb({ok:true}); this.catalogFinished.emit(id, {ok:true,versions:[{id:'release-123',name:'Actual API release',minecraft:'1.21.1',loader:'Fabric'}]}); },
-    instancePackVersions(request, id, cb) { cb({ok:true}); this.catalogFinished.emit(request, {ok:true,versions:[{id:'release-456',name:'New pack release',minecraft:'1.21.1',loader:'Fabric'},{id:'release-123',name:'Actual API release',minecraft:'1.21.1',loader:'Fabric'}]}); },
-    updateInstancePack(id, versionId, cb) {
-      window.__nativeTest.calls.push(['updateInstancePack', id, versionId]);
-      window.__nativeTest.pendingPackUpdate = {id, versionId};
-      cb({ok:true,confirmation:{instanceName:'Test fixture 00',versionName:'New pack release',warning:'Changing pack versions can replace pack files and may make worlds incompatible. Create a backup of this instance first.'}});
-    },
-    confirmInstancePackUpdate(confirmed, cb) {
-      window.__nativeTest.calls.push(['confirmInstancePackUpdate', confirmed]);
-      const pending = window.__nativeTest.pendingPackUpdate;
-      window.__nativeTest.pendingPackUpdate = null;
-      if (confirmed) {
-        window.__nativeTest.editor.pack.versionId = pending.versionId;
-        this.editorChanged.emit(pending.id, 'versions');
-      }
-      cb({ok:true});
-    },
-    linkInstancePack(request, id, provider, packId, versionId, cb) {
-      window.__nativeTest.calls.push(['linkInstancePack', id, provider, packId, versionId]); cb({ok:true});
-      if (window.__nativeTest.failPackLink) { this.catalogFinished.emit(request, {ok:false,error:'Wrong installed release fixture'}); return; }
-      window.__nativeTest.editor.pack = {provider,name:'Linked pack fixture',versionId,versionName:'Actual API release',reminders:true,skippedVersion:'',requiresLink:false};
-      this.catalogFinished.emit(request, {ok:true});
-    },
-    modSearch(id, instance, provider, query, sort, offset, cb) {
-      window.__nativeTest.calls.push(['modSearch', id, instance, provider, query, sort, offset]); cb({ok:true});
-      setTimeout(() => this.catalogFinished.emit(id, {ok:true,mods:[{id:provider + '-project',provider,name:provider + ' fixture mod',author:'Test author',description:'Provider result fixture',icon:'',website:'https://modrinth.com/mod/fixture'}],hasMore:false,minecraft:'1.21.1',loader:'fabric',sorts:[{id:'downloads',name:'Downloads'}]}), 10);
-    },
-    modVersions(id, instance, provider, project, cb) {
-      window.__nativeTest.calls.push(['modVersions', id, instance, provider, project]); cb({ok:true});
-      this.catalogFinished.emit(id, {ok:true,project:{id:project,provider,name:provider + ' fixture mod',author:'Test author',description:'Provider result fixture',icon:'',website:''},versions:[{id:provider + '-version',name:'1.0 ' + provider,minecraft:'1.21.1',loader:'fabric',type:'release',date:'2026-10-01',filename:provider + '-fixture.jar'}],minecraft:'1.21.1',loader:'fabric'});
-    },
-    modPrepare(id, instance, selections, cb) {
-      const review = 'review-' + (window.__nativeTest.modReviews.length + 1);
-      window.__nativeTest.calls.push(['modPrepare', id, instance, structuredClone(selections), review]); cb({ok:true});
-      window.__nativeTest.modReviews.push({id:review,selections:structuredClone(selections)});
-      const items = selections.map((item, index) => ({...item,name:item.provider + ' fixture mod',filename:item.provider + '-fixture.jar',version:'1.0 ' + item.provider,type:'release',requiredBy:[],dependency:false,maybeInstalled:false}));
-      if (selections.some(item => item.provider === 'modrinth')) items.push({provider:'modrinth',projectId:'required-library',versionId:'dependency-version',name:'Required library',filename:'required-library.jar',version:'2.0',type:'release',requiredBy:['modrinth fixture mod'],dependency:true,maybeInstalled:false});
-      this.catalogFinished.emit(id, {ok:true,reviewId:review,items,warnings:[]});
-    },
-    modInstall(id, instance, reviewId, cb) {
-      window.__nativeTest.calls.push(['modInstall', id, instance, reviewId]); cb({ok:true});
-      if (window.__nativeTest.earlyInstallFailure) {
-        window.__nativeTest.earlyInstallFailure = false;
-        setTimeout(() => this.catalogFinished.emit(id, {ok:false,error:'Review again'}), 10);
-        return;
-      }
-      window.__nativeTest.modActive = {id,reviewId,selections:window.__nativeTest.modReviews.find(review => review.id === reviewId)?.selections || []};
-      this.modProgress.emit(id, {current:1,total:3,status:'Downloading fixture mod'});
-    },
-    modCancel(id, cb) {
-      window.__nativeTest.calls.push(['modCancel', id]); cb({ok:true});
-      const active = window.__nativeTest.modActive;
-      if (active?.id !== id) return;
-      const [completed, ...remaining] = active.selections;
-      setTimeout(() => {
-        this.catalogFinished.emit(id, {ok:false,canceled:true,installed:completed ? [{...completed,name:completed.provider + ' fixture mod'}] : [],failed:remaining.map(item => ({...item,name:item.provider + ' fixture mod',error:'Canceled before download completed'})),warnings:[],error:'Canceled by user'});
-        window.__nativeTest.modActive = null;
-      }, 10);
-    },
-    localInstances(id, source, browse, cb) {
-      window.__nativeTest.calls.push(['localInstances', source, browse]); cb({ok:true});
-      if (window.__nativeTest.failLocalScan) { this.catalogFinished.emit(id, {ok:false,error:'Local scan failure fixture'}); return; }
-      const names = {curseforge:'CurseForge',atlauncher:'ATLauncher',prism:'Prism / MultiMC',multimc:'Prism / MultiMC',ftb:'FTB App',custom:'ATLauncher',auto:'ATLauncher'};
-      this.catalogFinished.emit(id, window.__nativeTest.cancelLocalBrowse ? {ok:true,canceled:true} : {ok:true,localInstances:[
-        {id:'local-fixture',name:'Local pack fixture',path:'C:/portable/Instances/MyPack',source:names[source],minecraft:'1.21.1',loader:'net.neoforged',loaderVersion:'21.1.248',error:''},
-        {id:'invalid-local',name:'Broken metadata fixture',path:'C:/portable/Instances/Broken',source:names[source],minecraft:'',loader:'',loaderVersion:'',error:'Missing Minecraft version fixture'}]});
-    },
-    browseArchive(id, cb) { cb({ok:true}); this.catalogFinished.emit(id, {ok:true,archiveUrl:'file:///C:/test/fixture.mrpack',fileName:'fixture.mrpack'}); }
-  };
-  host.modProgress = signal();
-  window.__nativeTest = {calls: [], modReviews:[], modActive:null, earlyInstallFailure:false, state, host, globalJava:{ok:true,profile:'awake',globalProfile:'awake',inherited:false,path:'',version:'',vendor:'',majors:[],running:false},instanceJava:{ok:true,profile:'awake',globalProfile:'awake',inherited:true,path:'',version:'',vendor:'',majors:[21],running:false},editor:{mods:[{id:'test.jar',name:'Test mod',detail:'test.jar',enabled:true,status:'Enabled'}],notes:'Existing notes',log:'[12:00:00] Minecraft test console',settings:{minMemory:512,maxMemory:4096,width:854,height:480,fullscreen:false,overrideMemory:true,overrideWindow:true,jvmArgs:'',jvmPreset:'balanced',useGlobalJvmArgs:true}}}; window.qt = {webChannelTransport: {}};
-  window.QWebChannel = class { constructor(transport, callback) { callback({objects:{awake:host}}); } };
-})();`;
-const dist = resolve('dist');
-const server = createServer(async (request, response) => {
-  const url = new URL(request.url, 'http://127.0.0.1');
-  if (url.pathname === '/favicon.ico') { response.writeHead(204).end(); return; }
-  if (url.pathname === '/qwebchannel.js') { response.setHeader('Content-Type', 'application/javascript'); response.end(fixture); return; }
-  const path = resolve(dist, '.' + (url.pathname === '/' ? '/index.html' : url.pathname));
-  if (!path.startsWith(dist + '/') && !path.startsWith(dist + '\\')) { response.writeHead(403).end(); return; }
-  try { response.setHeader('Content-Type', ({ '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' })[extname(path)] || 'application/octet-stream'); response.end(await readFile(path)); }
-  catch { response.writeHead(404).end(); }
-});
-await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const origin = `http://127.0.0.1:${server.address().port}`;
-const browser = await chromium.launch({ headless: true, channel: process.env.AWAKE_TEST_BROWSER || 'chrome' });
-const output = resolve(process.env.AWAKE_TEST_OUTPUT || '.test-output');
-await mkdir(output, { recursive: true });
-const errors = [];
-const requests = [];
-async function chooseDropdown(page, id, value) {
+const pattern = new RegExp(process.argv[2] ?? '');
+const checks = [];
+/** Options: query for the fixture, width, height, reducedMotion, init (window properties set before the page loads), alone (not beside other checks, for timings). */
+const check = (name, options, run) => { if (pattern.test(name)) checks.push({ name, run, ...options }); };
+const locales = [['en_US', 'en'], ['th', 'th'], ['zh_CN', 'zh-CN'], ['zh_TW', 'zh-TW']];
+
+const calls = (page, name) => page.evaluate(name => window.__nativeTest.calls.filter(call => !name || call[0] === name), name);
+const last = async (page, name) => (await calls(page, name)).at(-1);
+/** Changes the mock and, for a function that touches the snapshot, pushes it like the native side does. */
+const change = (page, edit, argument) => page.evaluate(`(${edit})(window.__nativeTest, ${JSON.stringify(argument)}); window.__nativeTest.host.stateChanged.emit(structuredClone(window.__nativeTest.state));`);
+const focused = (page, selector) => page.waitForFunction(selector => document.activeElement?.matches(selector), selector);
+const gone = (page, selector) => page.locator(selector).waitFor({ state: 'detached' });
+const pageIs = (page, name) => page.locator(`.launcher[data-page=${name}]`).waitFor();
+const inert = (page, selector) => page.locator(selector).first().evaluate(element => Boolean(element.closest('[inert]')));
+const frames = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+const go = (page, place) => page.locator(`.rail [data-page=${place}]`).click();
+async function pick(page, id, value) {
   await page.locator(`#${id}`).click();
-  assert.equal(await page.locator(`#${id}-listbox`).evaluate(el => getComputedStyle(el).backdropFilter), 'none');
   await page.locator(`#${id}-listbox [data-value="${value}"]`).click();
 }
-async function assertStableModalFrost(page) {
-  assert.equal(await page.locator('.stage').evaluate(el => getComputedStyle(el).filter.includes('blur(')), true);
-  assert.deepEqual(await page.locator('.modal-overlay, .modal-overlay *').evaluateAll(elements =>
-    elements.filter(el => getComputedStyle(el).backdropFilter !== 'none').map(el => el.className)), []);
+async function open(page, id = 'fixture-0', section = '') {
+  await page.locator(`.instance-item[data-id="${id}"] .instance-select`).click();
+  await page.locator('.editor-content[aria-busy=false]').waitFor();
+  if (section) await show(page, section);
 }
-try {
-  {
-    const page = await browser.newPage({viewport:{width:1320,height:780}});
-    await page.goto(`${origin}/?count=2`);
-    await page.locator('.instance-row').first().click({button:'right'});
-    await page.locator('.instance-context-menu button').nth(1).click();
-    await page.locator('.editor-sidebar').waitFor();
-    await page.evaluate(() => { window.__nativeTest.editor.holdSection = 'log'; });
-    await page.locator('[data-section=log]').click();
-    await page.locator('.editor-content > .loading-skeleton').waitFor();
-    await page.screenshot({path:resolve(output, 'editor-loading-skeleton.png')});
-    assert.equal(await page.locator('.editor-content .editor-message').count(), 0);
-    await page.evaluate(() => {
-      document.hasFocus = () => false; window.dispatchEvent(new Event('blur'));
-      document.hasFocus = () => true; window.dispatchEvent(new Event('focus'));
-    });
-    assert.equal(await page.locator('.instance-editor-window').isVisible(), true);
-    await page.evaluate(() => {
-      const editor = window.__nativeTest.editor; editor.holdSection = '';
-      editor.pending.splice(0).forEach(deliver => deliver());
-    });
-    await page.locator('.editor-console').waitFor();
-    const reads = await page.evaluate(() => {
-      window.__consoleElement = document.querySelector('.editor-console');
-      return window.__nativeTest.calls.filter(call => call[0] === 'instanceDetails').length;
-    });
-    await page.evaluate(() => window.__nativeTest.host.editorChanged.emit('other-instance', 'log'));
-    await page.evaluate(() => new Promise(requestAnimationFrame));
-    assert.equal(await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'instanceDetails').length), reads);
-    await page.evaluate(() => {
-      window.__nativeTest.editor.holdSection = 'log';
-      window.__nativeTest.host.editorChanged.emit('fixture-0', 'log');
-    });
-    await page.evaluate(() => new Promise(requestAnimationFrame));
-    assert.equal(await page.evaluate(() => document.querySelector('.editor-console') === window.__consoleElement), true);
-    assert.equal(await page.locator('.editor-content > .loading-skeleton').count(), 0);
-    await page.locator('[data-section=notes]').click();
-    await page.locator('#editor-notes').waitFor();
-    await page.evaluate(() => {
-      const editor = window.__nativeTest.editor; editor.holdSection = ''; editor.log = 'Late console refresh';
-      editor.pending.splice(0).forEach(deliver => deliver());
-    });
-    assert.equal(await page.locator('#editor-notes').inputValue(), 'Existing notes');
-    assert.equal(await page.locator('.instance-editor-window').isVisible(), true);
-    await page.close();
+async function show(page, section) {
+  await page.locator(`.editor-tab[data-section=${section}]`).click();
+  await page.locator(`.editor-content[data-active-section=${section}][aria-busy=false]`).waitFor();
+}
+async function settings(page, tab) {
+  await go(page, 'settings');
+  await page.locator(`.settings-tab-btn[data-tab=${tab}]`).click();
+}
+const cards = page => page.locator('.instance-item').evaluateAll(items => items.map(item => item.dataset.id));
+const activeCard = page => page.evaluate(() => document.activeElement?.closest('.instance-item')?.dataset.id);
+const instance = (id, extra = {}) => ({ id, name: id, group: '', minecraftVersion: '1.21.1', loader: 'Fabric', loaderVersion: '0.16.9', iconUrl: '', pinned: false, canLaunch: true, running: false, broken: false, lastLaunch: 0, lastTimePlayed: 0, totalTimePlayed: 0, coverUrl: '', customCover: false, ...extra });
+const coverUrl = seed => `awake://ui/covers/${String(seed).padStart(32, '0')}-1`;
+
+/** Text that is cut off, wraps inside a button, runs past the window, is set too tight for Thai marks, or was left in English. */
+function layoutProblems([english, translated]) {
+  const problems = new Set();
+  const name = element => `${element.tagName.toLowerCase()}.${[...element.classList].join('.')} "${element.textContent.trim().slice(0, 40)}"`;
+  if (document.documentElement.scrollWidth > innerWidth) problems.add('the window scrolls sideways');
+  for (const element of document.querySelectorAll('body *')) {
+    if (!(element instanceof HTMLElement) || !element.checkVisibility({ visibilityProperty: true }) || element.closest('.visually-hidden, .skip-link')) continue;
+    const style = getComputedStyle(element);
+    if (element.matches('.page-scroll, .dialog, .dialog-body, .action-menu, .select-menu, .editor-content, .settings-content') && element.scrollWidth > element.clientWidth + 1) problems.add(`scrolls sideways: ${name(element)}`);
+    for (const value of [element.getAttribute('aria-label'), element.title, element.placeholder]) if (english.includes(value) && !translated.includes(value)) problems.add(`not translated: ${value}`);
+    const texts = [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.data.trim());
+    if (!texts.length) continue;
+    for (const { data } of texts) if (english.includes(data.trim()) && !translated.includes(data.trim())) problems.add(`not translated: ${data.trim()}`);
+    const ellipsis = style.textOverflow === 'ellipsis', clamped = style.webkitLineClamp !== 'none';
+    const tag = element.matches('button, .tag');
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const text = range.getBoundingClientRect(), box = element.getBoundingClientRect();
+    if ((tag || style.overflowX === 'hidden') && !ellipsis && (text.left < box.left - 1 || text.right > box.right + 1)) problems.add(`cut off: ${name(element)}`);
+    if (element.matches('.button, .tag, .tab, .rail-item, .hero-button') && parseFloat(style.fontSize) && text.height > 1.9 * parseFloat(style.lineHeight)) problems.add(`label wraps: ${name(element)}`);
+    if ((tag || style.overflowY === 'hidden') && !clamped && (text.top < box.top - 1 || text.bottom > box.bottom + 1)) problems.add(`cut off above or below: ${name(element)}`);
+    if (parseFloat(style.lineHeight) / parseFloat(style.fontSize) < (element.matches('p, dd, textarea') ? 1.45 : 1.3)) problems.add(`line height ${style.lineHeight} for ${style.fontSize}: ${name(element)}`);
+    if (!ellipsis && !clamped && !element.closest('.tab-strip-items, pre') && text.right > innerWidth + 1) problems.add(`past the window edge: ${name(element)}`);
   }
-  for (const locale of ['en_US', 'th', 'zh_CN', 'zh_TW']) {
-    const page = await browser.newPage({viewport:{width:1100,height:750}});
-    await page.goto(`${origin}/?locale=${locale}`);
-    await page.locator('.account-actions .settings-button').click();
-    assert.equal(await page.locator('.settings-tab-btn').count(), 5);
-    await assertStableModalFrost(page);
-    await page.locator('.settings-tab-btn').first().hover();
-    await assertStableModalFrost(page);
-    if (locale !== 'en_US') {
-      for (const english of ['App display language', 'Free up system resources when playing', 'Show condensed instance items in library', 'Disable blur animations and transitions']) {
-        assert.equal((await page.locator('.settings-dialog').innerText()).includes(english), false);
-      }
-    }
-    await page.locator('.settings-tab-btn[data-tab=memory]').click();
-    assert.equal(await page.locator('.settings-group:visible .java-picker').count(), 0);
-    assert.equal(await page.locator('.settings-group:visible #global-jvm-args').count(), 0);
-    assert.equal(await page.locator('.ram-preset').count(), 16);
-    for (const gb of [10,14,18,22,26,28,30]) {
-      await page.locator('.ram-preset').getByText(`${gb} GB`, {exact:true}).click();
-      await page.waitForFunction(mb => window.__nativeTest.state.launcherSettings.maxMem === mb, gb * 1024);
-    }
-    await page.locator('.settings-tab-btn[data-tab=java]').click();
-    await page.locator('#global-jvm-args').waitFor();
-    assert.equal(await page.locator('.settings-group:visible .ram-preset').count(), 0);
-    await page.keyboard.press('Escape');
-    await page.locator('.instance-row').first().click({button:'right'});
-    await page.locator('.instance-context-menu button').nth(1).click();
-    await page.locator('[data-section=memory]').click();
-    assert.equal(await page.locator('.editor-content [data-setting=width]').count(), 0);
-    assert.equal(await page.locator('.editor-content #instance-jvm-args').count(), 0);
-    assert.equal(await page.locator('.ram-preset').count(), 16);
-    for (const gb of [10,14,18,22,26,28,30]) {
-      await page.getByRole('button', {name:`${gb} GB`,exact:true}).click();
-      assert.equal(await page.locator('[data-setting=maxMemory] input').inputValue(), String(gb * 1024));
-    }
-    await page.locator('[data-section=java]').click();
-    await page.locator('.editor-discard-confirm').waitFor();
-    await page.locator('.editor-discard-confirm .btn-primary').click();
-    await page.locator('#instance-jvm-args').waitFor();
-    assert.equal(await page.evaluate(() => window.__nativeTest.editor.settings.maxMemory), 30720);
-    assert.equal(await page.locator('[data-setting=maxMemory]').count(), 0);
-    await page.locator('[data-section=settings]').click();
-    assert.equal(await page.locator('[data-setting=width]').count(), 1);
-    assert.equal(await page.locator('[data-setting=maxMemory], #instance-jvm-args, .java-picker').count(), 0);
-    await page.locator('[data-section=memory]').click();
-    await page.locator('[data-setting=overrideMemory] input').uncheck();
-    assert.equal(await page.locator('.ram-preset:disabled').count(), 16);
-    await page.locator('[data-setting=overrideMemory] input').check();
-    await page.evaluate(() => {const {state,host}=window.__nativeTest; state.totalMemoryMb=16384; host.stateChanged.emit(structuredClone(state));});
-    assert.equal(await page.getByRole('button',{name:'18 GB',exact:true}).isDisabled(), true);
-    assert.equal(await page.getByRole('button',{name:'14 GB',exact:true}).isEnabled(), true);
-    await page.setViewportSize({width:640,height:750});
-    await page.screenshot({path:resolve(output, `memory-instance-${locale}.png`)});
-    const content = page.locator('.editor-content');
-    assert.ok(await content.evaluate(el => el.clientHeight) > 200, 'The sidebar must leave room for memory controls in a narrow window');
-    assert.equal(await content.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
-    await page.locator('[data-section=mods]').click();
-    const status = await page.locator('.editor-file-status').textContent();
-    if (locale === 'en_US') assert.equal(status, 'Enabled');
-    else assert.match(status, /[\u0E00-\u0E7F\u3400-\u9FFF]/, 'Mod status must follow the selected language');
-    await page.close();
-  }
-  {
-    const page = await browser.newPage({viewport:{width:1320,height:780}});
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto(`${origin}/?count=1`);
-    await page.locator('.instance-select').click({button:'right'});
-    await page.locator('.instance-context-menu button').nth(1).click();
-    await page.locator('.editor-sidebar button[data-section="versions"]').click();
-    await page.locator('.pack-link-section').waitFor({timeout:3000});
-    await page.locator('#pack-link-query').focus();
-    await page.keyboard.press('Tab');
-    assert.equal(await page.locator('.pack-link-search').evaluate(el => el === document.activeElement), true);
-    assert.equal(await page.locator('.pack-link-search').evaluate(el => getComputedStyle(el).outlineStyle), 'solid');
-    await page.locator('#pack-link-query').fill('Imported pack');
-    await page.locator('.pack-link-search').click();
-    await page.locator('.pack-link-results button').first().click();
-    assert.equal(await page.locator('.pack-link-confirm').isDisabled(), true);
-    await page.locator('#pack-link-release').selectOption('release-123');
-    await page.evaluate(() => { window.__nativeTest.failPackLink = true; });
-    await page.locator('.pack-link-confirm').click();
-    await page.getByText('Wrong installed release fixture', {exact:true}).waitFor();
-    assert.equal(await page.locator('.pack-link-confirm').isEnabled(), true);
-    await page.evaluate(() => { window.__nativeTest.failPackLink = false; });
-    await page.screenshot({path:resolve(output, 'pack-link.png')});
-    await page.locator('.pack-link-confirm').click();
-    await page.getByText('Linked pack fixture', {exact:true}).waitFor();
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.find(call => call[0] === 'linkInstancePack')), ['linkInstancePack', 'fixture-0', 'curseforge', 'curseforge-0', 'release-123']);
-    assert.equal(await page.locator('.pack-link-section').count(), 0);
-    await page.locator('.pack-version-section .btn-primary').click();
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.find(call => call[0] === 'updateInstancePack')), ['updateInstancePack', 'fixture-0', 'release-456']);
-    const confirmation = page.locator('.pack-version-confirmation');
-    await confirmation.waitFor();
-    assert.match(await confirmation.textContent(), /Create a backup/);
-    assert.equal(await confirmation.locator('.btn-secondary').evaluate(el => el === document.activeElement), true);
-    assert.equal(await page.locator('.instance-editor-window').evaluate(el => el.closest('.modal-overlay').inert), true);
-    assert.equal(await page.evaluate(() => window.__nativeTest.editor.pack.versionId), 'release-123');
-    await page.keyboard.press('Shift+Tab');
-    await page.keyboard.press('Shift+Tab');
-    assert.equal(await confirmation.locator('.btn-primary').evaluate(el => el === document.activeElement), true);
-    await page.keyboard.press('Escape');
-    await confirmation.waitFor({state:'detached'});
-    assert.equal(await page.evaluate(() => window.__nativeTest.editor.pack.versionId), 'release-123');
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'confirmInstancePackUpdate')), [['confirmInstancePackUpdate', false]]);
-    await page.locator('.pack-version-section .btn-primary').click();
-    await confirmation.waitFor();
-    await confirmation.evaluate(async el => { await Promise.all(el.closest('.modal-overlay').getAnimations({subtree:true}).map(animation => animation.finished)); });
-    await page.screenshot({path:resolve(output, 'pack-version-confirmation.png')});
-    await confirmation.locator('.btn-primary').click();
-    await confirmation.waitFor({state:'detached'});
-    assert.equal(await page.evaluate(() => window.__nativeTest.editor.pack.versionId), 'release-456');
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'confirmInstancePackUpdate')), [['confirmInstancePackUpdate', false], ['confirmInstancePackUpdate', true]]);
-    await page.locator('.instance-editor-window .modal-close-btn').click();
-    await page.locator('.instance-editor-window').waitFor({state:'detached'});
-    await page.evaluate(() => { window.__nativeTest.editor.pack.versionId = 'release-123'; });
-    await page.locator('#play').click();
-    await page.locator('.pack-update-dialog .btn-primary').click();
-    await confirmation.waitFor();
-    await page.locator('.pack-update-dialog').waitFor({state:'detached'});
-    assert.equal(await page.locator('.navigation').evaluate(el => el.inert), true);
-    assert.equal(await confirmation.locator('.btn-secondary').evaluate(el => el === document.activeElement), true);
-    await confirmation.locator('.modal-close-btn').click();
-    await confirmation.waitFor({state:'detached'});
-    assert.equal(await page.locator('.navigation').evaluate(el => el.inert), false);
-    assert.equal(await page.locator('#play').evaluate(el => el === document.activeElement), true);
-    assert.equal(await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'launch').length), 0);
-    await page.close();
-  }
-  for (const [locale, provider] of [['th','modrinth'], ['zh_CN','atlauncher'], ['zh_TW','curseforge']]) {
-    const page = await browser.newPage({viewport:{width:1024,height:640}});
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto(`${origin}/?count=1&locale=${locale}`);
-    await page.locator('.instance-select').click({button:'right'});
-    await page.locator('.instance-context-menu button').nth(1).click();
-    await page.locator('.editor-sidebar button[data-section="versions"]').click();
-    await page.locator('#pack-link-provider').selectOption(provider);
-    assert.notEqual(await page.locator('.pack-link-section h3').textContent(), 'Link installed modpack');
-    await page.locator('.pack-link-search').click();
-    await page.locator('.pack-link-more').click();
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'searchPacks').at(-1)), ['searchPacks', provider, '', 25]);
-    await page.locator('#pack-link-query').fill('Exact imported pack');
-    assert.equal(await page.locator('.pack-link-results').count(), 0);
-    await page.locator('#pack-link-query').press('Enter');
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'searchPacks').at(-1)), ['searchPacks', provider, 'Exact imported pack', 0]);
-    await page.locator('.pack-link-results button').first().click();
-    assert.equal(await page.locator('#pack-link-release').inputValue(), '');
-    await page.locator('#pack-link-release').selectOption('release-123');
-    assert.equal(await page.locator('.pack-link-confirm').isEnabled(), true);
-    await page.locator('.pack-link-confirm').scrollIntoViewIfNeeded();
-    const bounds = await page.locator('.pack-link-confirm').boundingBox();
-    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 1024 && bounds.y + bounds.height <= 640);
-    await page.screenshot({path:resolve(output, `pack-link-${locale}.png`)});
-    await page.locator('.pack-link-confirm').click();
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.find(call => call[0] === 'linkInstancePack')), ['linkInstancePack', 'fixture-0', provider, provider + '-0', 'release-123']);
-    await page.close();
-  }
-  {
-    const page = await browser.newPage({viewport:{width:1320,height:780}});
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto(origin);
-    await page.locator('.creation-actions button').first().click();
-    await page.locator('.platform-tab[data-source="local"]').click({timeout:3000});
-    await assertStableModalFrost(page);
-    await page.locator('.platform-tab[data-source="local"]').hover();
-    await assertStableModalFrost(page);
-    await page.locator('.local-source-controls button').nth(1).click();
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.at(-1)), ['localInstances', 'auto', false]);
-    await page.locator('#local-source').focus();
-    await page.keyboard.press('Tab');
-    assert.equal(await page.locator('#browse-local-folder').evaluate(el => el === document.activeElement), true);
-    assert.equal(await page.locator('#browse-local-folder').evaluate(el => getComputedStyle(el).outlineStyle), 'solid');
-    await page.keyboard.press('Enter');
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.at(-1)), ['localInstances', 'auto', true]);
-    await page.evaluate(() => { window.__nativeTest.failLocalScan = true; });
-    await page.locator('.local-source-controls button').nth(1).click();
-    await page.getByText('Local scan failure fixture', {exact:true}).waitFor();
-    await page.evaluate(() => { window.__nativeTest.failLocalScan = false; });
-    await page.locator('.catalog-status button').click();
-    await page.getByText('Local pack fixture', {exact:true}).waitFor();
-    assert.equal(await page.locator('.catalog-status[role=alert]').count(), 0);
-    for (const source of ['curseforge','atlauncher','prism','multimc','ftb','custom']) {
-      await page.locator('#local-source').selectOption(source);
-      await page.locator('#browse-local-folder').click();
-      await page.getByText('Local pack fixture', {exact:true}).waitFor();
-      assert.equal(await page.locator('.local-instance-row').count(), 2);
-      assert.equal(await page.locator('.local-instance-row').nth(1).locator('button').isDisabled(), true);
-      assert.match(await page.locator('#local-folder-help').innerText(), /instance|Instances|folder/i);
-      await page.locator('.local-instance-row').first().locator('button').click();
-      await page.evaluate(() => { window.__nativeTest.cancelLocalBrowse = true; });
-      await page.locator('#browse-local-folder').click();
-      assert.equal(await page.locator('.create-modal-footer button[type=submit]').isEnabled(), true);
-      await page.evaluate(() => { window.__nativeTest.cancelLocalBrowse = false; });
-    }
-    for (const [width,height] of [[640,480],[1320,780]]) {
-      await page.setViewportSize({width,height});
-      const button = await page.locator('.create-modal-footer button[type=submit]').boundingBox();
-      assert.ok(button && button.x + button.width <= width && button.y + button.height <= height);
-      assert.equal(await page.locator('.create-instance-window').evaluate(el => el.scrollWidth > el.clientWidth), false);
-    }
-    await page.screenshot({path:resolve(output, 'local-import.png')});
-    await page.locator('#new-inst-name').fill('Migrated fixture');
-    await page.locator('#new-inst-group').fill('Imported');
-    await page.locator('.create-modal-footer button[type=submit]').click();
-    const call = await page.evaluate(() => window.__nativeTest.calls.at(-1));
-    assert.equal(call[0], 'importLocal');
-    assert.deepEqual(JSON.parse(call[1]), {id:'local-fixture',name:'Migrated fixture',group:'Imported'});
-    await page.locator('.creation-actions button').first().click();
-    await page.keyboard.press('Escape');
-    await page.locator('.create-instance-window').waitFor({state:'hidden'});
-    assert.equal(await page.locator('.create-instance-window').count(), 0);
-    await page.close();
-  }
-  {
-    const page = await browser.newPage({viewport:{width:1100,height:750}});
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto(`${origin}/?count=2&locale=en_US`);
-    await page.locator('#play:not(:disabled)').waitFor();
-    const expectedDate = await page.evaluate(() => {
-      const { state, host } = window.__nativeTest;
-      Object.assign(state.instances[0], {lastLaunch: Date.UTC(2026, 9, 9, 12, 30), lastTimePlayed: 61, totalTimePlayed: 1800});
-      Object.assign(state.instances[1], {lastLaunch: Date.UTC(2026, 9, 8, 8), lastTimePlayed: 120, totalTimePlayed: 3600});
-      host.stateChanged.emit(structuredClone(state));
-      return new Intl.DateTimeFormat('en', {dateStyle:'medium',timeStyle:'short'}).format(state.instances[0].lastLaunch);
-    });
-    await page.waitForFunction(() => document.querySelector('.library-playtime strong')?.textContent === '1h 30m');
-    assert.deepEqual(await page.locator('.instance-playtime dd').allTextContents(), [expectedDate, '1m 1s', '30m']);
-    await page.locator('#instance-search').fill('Fixture 00');
-    assert.equal(await page.locator('.instance-row').count(), 1);
-    assert.equal(await page.locator('.library-playtime strong').textContent(), '1h 30m');
-    await page.locator('#instance-search').fill('');
-    await page.locator('.instance-select').nth(1).click();
-    await page.waitForFunction(() => document.querySelectorAll('.instance-playtime dd')[1]?.textContent === '2m');
-    assert.equal(await page.locator('.instance-playtime dd').nth(2).textContent(), '1h');
-    assert.equal(await page.locator('.library-playtime strong').textContent(), '1h 30m');
-    await page.locator('.more-actions summary').click();
-    assert.equal(await page.locator('.more-actions .action-menu button').count(), 3);
-    assert.equal(await page.locator('.more-actions').getByText('Open classic interface').count(), 0);
-    await page.close();
-  }
-  for (const locale of ['en_US', 'th', 'zh_CN', 'zh_TW']) {
-    const page = await browser.newPage({viewport:{width:1100,height:750}});
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto(`${origin}/?gpuPrompt=1&gpuDiscovery=1&locale=${locale}`);
-    await page.locator('#play:not(:disabled)').waitFor();
-    await page.locator('#play').click();
-    await page.locator('.gpu-launch-dialog').waitFor();
-    assert.equal(await page.locator('.gpu-devices li').first().textContent(), 'NVIDIA GeForce -----');
-    assert.equal(await page.locator('#gpu-preference').textContent().then(text => text.includes('3070')), false);
-    assert.equal(await page.evaluate(() => document.activeElement.matches('.gpu-launch-dialog .modal-close-btn')), true);
-    await page.keyboard.press('Shift+Tab');
-    assert.equal(await page.evaluate(() => document.activeElement.matches('.gpu-launch-dialog .btn-primary')), true);
-    await chooseDropdown(page, 'gpu-preference', 'highPerformance');
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.filter(call => ['launch','setGpuPreference'].includes(call[0]))), []);
-    await page.keyboard.press('Escape');
-    await page.locator('.gpu-launch-dialog').waitFor({state:'detached'});
-    assert.equal(await page.locator('#play').evaluate(el => el === document.activeElement), true);
-    await page.locator('#play').click();
-    await page.locator('.gpu-launch-dialog').waitFor();
-    assert.equal(await page.locator('#gpu-preference').getAttribute('value'), 'automatic');
-    await page.locator('.gpu-launch-dialog .hardware-visibility').click();
-    assert.equal(await page.locator('.gpu-devices li').first().textContent(), 'NVIDIA GeForce RTX 3070 Ti');
-    await page.locator('#gpu-preference').click();
-    assert.equal(await page.locator('#gpu-preference-listbox').textContent().then(text => text.includes('3070')), true);
-    await page.keyboard.press('Escape');
-    await page.locator('.hardware-visibility').click();
-    await page.screenshot({path:resolve(output, `gpu-launch-private-${locale}.png`)});
-    await chooseDropdown(page, 'gpu-preference', 'highPerformance');
-    await page.evaluate(() => { window.__nativeTest.state.failGpuSave = true; });
-    await page.locator('.gpu-launch-dialog .btn-primary').click();
-    await page.locator('.gpu-launch-dialog [role=alert]').waitFor();
-    assert.equal(await page.evaluate(() => window.__nativeTest.calls.some(call => call[0] === 'launch')), false);
-    await page.evaluate(() => { window.__nativeTest.state.failGpuSave = false; });
-    await page.locator('.gpu-launch-dialog .btn-primary').click();
-    await page.locator('.gpu-launch-dialog').waitFor({state:'detached'});
-    await page.waitForFunction(() => window.__nativeTest.calls.some(call => call[0] === 'launch'));
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.filter(call => ['setGpuPreference','launch'].includes(call[0]))), [['setGpuPreference','highPerformance'],['launch','fixture-0']]);
-    await page.locator('#play').click();
-    assert.equal(await page.locator('.gpu-launch-dialog').count(), 0);
-    await page.locator('.account-actions .settings-button').click();
-    await page.locator('.settings-tab-btn').nth(1).click();
-    assert.equal(await page.locator('#global-jvm-preset').getAttribute('value'), 'balanced');
-    await page.locator('#global-jvm-preset').click();
-    const menu = page.locator('#global-jvm-preset-listbox');
-    await menu.waitFor();
-    assert.equal(await menu.locator('[role=option]').count(), 4);
-    assert.equal(await menu.locator('[aria-selected=true]').getAttribute('data-value'), 'balanced');
-    const box = await menu.boundingBox();
-    assert.ok(box.y >= 0 && box.y + box.height <= 750, 'Dropdown fits the window');
-    assert.equal(await menu.evaluate(el => getComputedStyle(el).position), 'fixed');
-    await page.screenshot({path:resolve(output, `jvm-dropdown-${locale}.png`),animations:'disabled'});
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(() => window.__nativeTest.state.launcherSettings.jvmPreset === 'performance');
-    assert.equal(await page.locator('#global-jvm-preset').getAttribute('aria-expanded'), 'false');
-    await page.locator('#global-jvm-preset').click();
-    await page.keyboard.press('Escape');
-    assert.equal(await page.locator('.settings-dialog').count(), 1);
-    assert.equal(await page.locator('#global-jvm-preset').evaluate(el => el === document.activeElement), true);
-    await page.locator('#global-jvm-preset').click();
-    await page.locator('.settings-dialog .modal-header h2').click();
-    assert.equal(await page.locator('#global-jvm-preset').getAttribute('aria-expanded'), 'false');
-    assert.equal(await page.locator('#global-jvm-args').isDisabled(), true);
-    for (const preset of ['compatible','performance','custom']) {
-      await chooseDropdown(page, 'global-jvm-preset', preset);
-      await page.waitForFunction(p => window.__nativeTest.state.launcherSettings.jvmPreset === p, preset);
-    }
-    await page.locator('#global-jvm-args').fill('-Dawake.global=true', {timeout:1000});
-    await page.locator('#global-jvm-args').press('Tab');
-    await page.waitForFunction(() => window.__nativeTest.state.launcherSettings.jvmArgs === '-Dawake.global=true');
-    await chooseDropdown(page, 'global-jvm-preset', 'balanced');
-    assert.equal(await page.locator('#global-jvm-args').isDisabled(), true);
-    assert.equal(await page.locator('#global-jvm-args').inputValue(), '-Dawake.global=true');
-    await chooseDropdown(page, 'global-jvm-preset', 'custom');
-    await page.waitForFunction(() => window.__nativeTest.state.launcherSettings.jvmPreset === 'custom');
-    await page.locator('.settings-tab-btn[data-tab=memory]').click();
-    assert.equal(await page.locator('.installed-ram').textContent().then(text => text.includes('----- GB')), true);
-    await page.locator('.ram-hint .hardware-visibility').click();
-    assert.equal(await page.locator('.installed-ram').textContent().then(text => text.includes('32 GB')), true);
-    await page.locator('.ram-hint .hardware-visibility').click();
-    await page.screenshot({path:resolve(output, `ram-private-${locale}.png`)});
-    await page.locator('.settings-tab-btn').nth(3).click();
-    assert.equal(await page.locator('.gpu-devices li').first().textContent(), 'NVIDIA GeForce -----');
-    await page.locator('.gpu-picker .hardware-visibility').click();
-    assert.equal(await page.locator('.gpu-devices li').first().textContent(), 'NVIDIA GeForce RTX 3070 Ti');
-    await page.locator('.gpu-picker .hardware-visibility').click();
-    await page.screenshot({path:resolve(output, `gpu-settings-private-${locale}.png`)});
-    const settingsCalls = await page.evaluate(() => window.__nativeTest.calls.filter(call => ['gpuSettings','javaSettings'].includes(call[0])).length);
-    for (let repeat = 0; repeat < 4; repeat++) {
-      for (const index of [0,1,2,3,4]) await page.locator('.settings-tab-btn').nth(index).click();
-    }
-    assert.equal(await page.evaluate(() => window.__nativeTest.calls.filter(call => ['gpuSettings','javaSettings'].includes(call[0])).length), settingsCalls, 'Tab switching reuses Java and GPU settings');
-    await page.keyboard.press('Escape');
-    await page.locator('.instance-row').first().click({button:'right'});
-    await page.locator('.instance-context-menu button').nth(1).click();
-    await page.locator('[data-section=java]').click();
-    await page.locator('#instance-jvm-args').waitFor();
-    assert.equal(await page.locator('#instance-jvm-args').isDisabled(), true);
-    assert.equal(await page.locator('#instance-jvm-preset').isDisabled(), true);
-    await page.locator('.editor-settings fieldset').last().locator('input[type=checkbox]').uncheck();
-    await chooseDropdown(page, 'instance-jvm-preset', 'custom');
-    await page.locator('#instance-jvm-args').fill('-Dawake.instance=true');
-    await page.locator('.editor-footer .editor-save').click();
-    await page.waitForFunction(() => window.__nativeTest.editor.settings.jvmArgs === '-Dawake.instance=true');
-    assert.equal(await page.evaluate(() => window.__nativeTest.editor.settings.useGlobalJvmArgs), false);
-    assert.equal(await page.evaluate(() => window.__nativeTest.state.launcherSettings.jvmArgs), '-Dawake.global=true');
-    for (const preset of ['compatible','balanced','performance']) {
-      await chooseDropdown(page, 'instance-jvm-preset', preset);
-      await page.locator('.editor-footer .editor-save').click();
-      await page.waitForFunction(p => window.__nativeTest.editor.settings.jvmPreset === p, preset);
-      assert.equal(await page.locator('#instance-jvm-args').isDisabled(), true);
-      assert.equal(await page.locator('#instance-jvm-args').inputValue(), '-Dawake.instance=true');
-    }
-    await chooseDropdown(page, 'instance-jvm-preset', 'custom');
-    await page.locator('.editor-footer .editor-save').click();
-    await page.waitForFunction(() => window.__nativeTest.editor.settings.jvmPreset === 'custom');
-    assert.equal(await page.locator('#instance-jvm-args').isEnabled(), true);
-    await page.locator('.editor-settings fieldset').last().locator('input[type=checkbox]').check();
-    await page.locator('.editor-footer .editor-save').click();
-    await page.waitForFunction(() => window.__nativeTest.editor.settings.useGlobalJvmArgs);
-    assert.equal(await page.locator('#instance-jvm-args').inputValue(), '-Dawake.global=true');
-    await page.locator('.editor-settings fieldset').last().locator('input[type=checkbox]').uncheck();
-    assert.equal(await page.locator('#instance-jvm-preset').getAttribute('value'), 'custom');
-    assert.equal(await page.locator('#instance-jvm-args').inputValue(), '-Dawake.instance=true');
-    await page.locator('.editor-footer .editor-save').click();
-    await page.waitForFunction(() => !window.__nativeTest.editor.settings.useGlobalJvmArgs);
-    assert.equal(await page.evaluate(() => window.__nativeTest.editor.settings.jvmArgs), '-Dawake.instance=true');
-    await page.screenshot({path:resolve(output, `jvm-instance-${locale}.png`)});
-    await page.close();
-  }
-  {
-    const page = await browser.newPage({viewport:{width:1100,height:750}});
-    await page.goto(`${origin}/?deleting`);
-    await page.locator('.deletion-status[role=status]').waitFor();
-    assert.equal(await page.locator('.deletion-status p').textContent(), 'Deleting fixture instance');
-    assert.equal(await page.locator('.deletion-status progress').getAttribute('value'), null);
-    assert.equal(await page.locator('#play').isDisabled(), true);
-    await page.screenshot({path:resolve(output, 'deleting-instance.png')});
-    await page.evaluate(() => { window.__nativeTest.state.deletion.active=false; window.__nativeTest.host.stateChanged.emit(structuredClone(window.__nativeTest.state)); });
-    await page.locator('.deletion-status').waitFor({state:'detached'});
-    assert.equal(await page.locator('#play').isEnabled(), true);
-    await page.close();
-  }
-  for (const locale of ['en_US', 'th', 'zh_CN', 'zh_TW']) {
-    const page = await browser.newPage({ viewport: {width:1100,height:750} });
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto(`${origin}/?locale=${locale}&updates&updateStatus=available`);
-    await page.locator('.update-dialog').waitFor();
-    assert.equal(await page.locator('.instance-select').first().evaluate(el => Boolean(el.closest('[inert]'))), true);
-    assert.equal(await page.locator('.update-dialog').evaluate(el => getComputedStyle(el).fontFamily.includes('K2D')), true);
-    assert.equal(await page.evaluate(() => window.__unsafeNotes), undefined);
-    assert.ok((await page.locator('.update-notes p').textContent()).includes('<script>'));
-    await page.locator('.update-automatic input').uncheck();
-    assert.equal(await page.locator('.update-automatic input').isChecked(), false);
-    await page.locator('.update-footer .btn-primary').click();
-    assert.equal(await page.evaluate(() => window.__nativeTest.calls.some(call => call[0] === 'openUpdateDownload' && call[1] === 'setup')), true);
-    await page.locator('.modal-close-btn').focus();
-    await page.keyboard.press('Shift+Tab');
-    assert.equal(await page.locator('.update-footer .btn-primary').evaluate(el => el === document.activeElement), true);
-    await page.keyboard.press('Tab');
-    assert.equal(await page.locator('.modal-close-btn').evaluate(el => el === document.activeElement), true);
-    await page.screenshot({path:resolve(output, `updates-${locale}.png`)});
-    await page.setViewportSize({width:640,height:480});
-    const bounds = await page.locator('.update-dialog').boundingBox();
-    assert.ok(bounds && bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= 640 && bounds.y + bounds.height <= 480);
-    await page.keyboard.press('Escape');
-    await page.locator('.update-dialog').waitFor({state:'detached'});
-    assert.equal(await page.locator('.update-dialog').count(), 0);
-    await page.locator('.update-shortcut').click();
-    await page.locator('.update-dialog').waitFor();
-    await page.close();
-  }
-  for (const status of ['checking','upToDate','error','downloading','installing']) {
-    const page = await browser.newPage({viewport:{width:800,height:600}, reducedMotion:'reduce'});
-    await page.goto(`${origin}/?updates&updateStatus=${status}`);
-    await page.locator('.update-dialog').waitFor();
-    assert.equal(await page.locator('.update-icon').evaluate(el => getComputedStyle(el).animationName), 'none');
-    if (['checking','downloading','installing'].includes(status)) assert.equal(await page.locator('.update-footer .btn-primary').isDisabled(), true);
-    if (status === 'downloading') assert.equal(await page.locator('.update-progress progress').getAttribute('value'), '43');
-    if (status === 'error') {
-      await page.locator('.update-footer .btn-primary').click();
-      await page.waitForFunction(() => document.activeElement?.classList.contains('modal-close-btn'));
-      await page.keyboard.press('Shift+Tab');
-      assert.equal(await page.locator('.update-automatic input').evaluate(el => el === document.activeElement), true);
-    }
-    await page.screenshot({path:resolve(output, `updates-${status}.png`)});
-    await page.close();
-  }
-  {
-    const page = await browser.newPage();
-    await page.goto(`${origin}/?updates&updateStatus=available&portable`);
-    await page.locator('.update-footer .btn-primary').click();
-    assert.equal(await page.evaluate(() => window.__nativeTest.calls.some(call => call[0] === 'openUpdateDownload' && call[1] === 'portable')), true);
-    await page.close();
-  }
-  for (const locale of ['en_US', 'th', 'zh_CN', 'zh_TW']) {
-    const page = await browser.newPage({ viewport: { width: 1100, height: 750 } });
-    page.on('pageerror', error => errors.push(error.message));
-    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-    page.on('request', request => { if (!request.url().startsWith(origin)) requests.push(request.url()); });
-    await page.goto(`${origin}/?locale=${locale}`);
-    await page.waitForSelector('.instance-select');
-    assert.equal(await page.locator('.instance-select').count(), 50);
-    assert.equal(await page.locator('.launcher').evaluate(el => el.classList.contains('compact')), false);
-    await page.keyboard.press('Control+f');
-    await page.locator('#instance-search').fill('fixture 49');
-    assert.equal(await page.locator('.instance-select').count(), 1);
-    await page.keyboard.press('Enter'); await page.locator('#play').click();
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.at(-1)), ['launch', 'fixture-49']);
-    await page.locator('#instance-search').fill('');
-    await page.locator('.instance-select').nth(1).click({button:'right'});
-    await page.locator('.instance-context-menu').waitFor();
-    await page.screenshot({path:resolve(output, `context-${locale}.png`)});
-    await page.locator('.instance-context-menu button').nth(1).click();
-    await page.locator('.instance-editor-window').waitFor();
-    await page.waitForFunction(() => window.__nativeTest.calls.at(-1)?.[0] === 'instanceDetails');
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.at(-1)), ['instanceDetails', 'fixture-1', 'overview']);
-    await page.locator('.editor-sidebar button[data-section="java"]').click();
-    await page.locator('.java-options').waitFor();
-    assert.equal(await page.locator('.java-option').count(), 8);
-    assert.equal(await page.locator('.java-option:disabled').count(), 8);
-    await page.locator('.java-inherit input').uncheck();
-    await page.locator('[data-java-profile="microsoft"]').click();
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.at(-1)), ['setJavaProfile', 'fixture-1', 'microsoft']);
-    await page.locator('[data-java-profile="custom"]').click();
-    await page.locator('.java-custom-path output').filter({hasText:'C:/fixture-java/bin/javaw.exe'}).waitFor();
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.at(-1)), ['browseJava', 'fixture-1']);
-    await page.screenshot({path:resolve(output, `java-instance-${locale}.png`)});
-    await page.locator('.java-inherit input').check();
-    await page.locator('.editor-sidebar button[data-section="mods"]').click();
-    await page.locator('.editor-mod-toggle input').waitFor();
-    await page.locator('.editor-mod-toggle input').uncheck();
-    await page.waitForFunction(() => !window.__nativeTest.editor.mods[0].enabled);
-    await page.locator('.editor-file-row button').click();
-    assert.equal(await page.evaluate(() => window.__nativeTest.editor.mods.length), 1);
-    await page.locator('.editor-remove-confirm button').first().click();
-    assert.equal(await page.evaluate(() => window.__nativeTest.editor.mods.length), 1);
-    await page.locator('.editor-file-row button').click();
-    await page.locator('.editor-remove-confirm button').last().click();
-    await page.waitForFunction(() => window.__nativeTest.editor.mods.length === 0);
-    await page.locator('.editor-toolbar button').first().click();
-    await page.waitForFunction(() => window.__nativeTest.calls.some(call => call[0] === 'instanceCommand' && call[2] === 'addFiles'));
-    await page.locator('.editor-download-mods').click();
-    const modDialog = page.locator('.mod-browser[role="dialog"]');
-    await modDialog.waitFor();
-    assert.equal(await page.locator('#mod-browser-search').evaluate(el => el === document.activeElement), true);
-    assert.equal(await page.locator('.instance-editor-window').evaluate(el => el.inert), true);
-    for (const provider of ['modrinth', 'curseforge']) {
-      await page.locator(`[data-mod-provider="${provider}"]`).click();
-      await page.waitForFunction(provider => !document.querySelector('.mod-search-results')?.getAttribute('aria-busy')?.includes('true') && document.querySelector('.mod-result-list button')?.textContent.includes(`${provider} fixture mod`), provider);
-      assert.equal(await page.locator('.mod-result-list button').first().textContent().then(text => text.includes(`${provider} fixture mod`)), true);
-      assert.equal(await page.evaluate(provider => window.__nativeTest.calls.some(call => call[0] === 'modSearch' && call[3] === provider), provider), true);
-      await page.locator('.mod-result-list button').first().click();
-      await page.waitForFunction(provider => window.__nativeTest.calls.some(call => call[0] === 'modVersions' && call[3] === provider), provider, {timeout:5000});
-      await page.locator('#mod-browser-version option').first().waitFor({state:'attached'});
-      assert.equal(await page.locator('#mod-browser-version option').first().textContent(), `1.0 ${provider}`);
-      await page.locator('.mod-add-button').click();
-    }
-    assert.equal(await page.locator('.mod-queue li').count(), 2);
-    if (locale === 'en_US') {
-      await page.setViewportSize({width:1440,height:900});
-      const addButton = await page.locator('.mod-add-button').boundingBox();
-      const queueHeading = await page.locator('.mod-queue h3').boundingBox();
-      assert.ok(addButton && queueHeading && addButton.y + addButton.height <= queueHeading.y, 'Wide layout overlaps the queue heading');
-      await page.screenshot({path:resolve(output, 'mods-wide.png')});
-      assert.equal(await modDialog.evaluate(el => el.scrollWidth > el.clientWidth), false);
-      await page.setViewportSize({width:420,height:840});
-      const narrowAddButton = await page.locator('.mod-add-button').boundingBox();
-      const narrowQueueHeading = await page.locator('.mod-queue h3').boundingBox();
-      assert.ok(narrowAddButton && narrowQueueHeading && narrowAddButton.y + narrowAddButton.height <= narrowQueueHeading.y, 'Narrow layout overlaps the queue heading');
-      assert.equal(await modDialog.evaluate(el => el.scrollWidth > el.clientWidth), false);
-      await page.screenshot({path:resolve(output, 'mods-narrow.png')});
-      await page.locator('.mod-browser .modal-close-btn').focus();
-      await page.keyboard.press('Shift+Tab');
-      assert.equal(await page.locator('.mod-browser-footer .btn-primary').evaluate(el => el === document.activeElement), true);
-      await page.keyboard.press('Tab');
-      assert.equal(await page.locator('.mod-browser .modal-close-btn').evaluate(el => el === document.activeElement), true);
-    }
-    await page.locator('.mod-browser-footer .btn-primary').click();
-    await page.locator('.mod-review-body').waitFor();
-    assert.equal(await page.locator('.mod-review-list li').count(), 3);
-    assert.equal(await page.locator('.mod-dependency-reason').count(), 1);
-    assert.equal(await page.evaluate(() => window.__nativeTest.calls.some(call => call[0] === 'modPrepare' && call[3].length === 2)), true);
-    if (locale === 'en_US') {
-      await page.evaluate(() => window.__nativeTest.earlyInstallFailure = true);
-      await page.locator('.mod-browser-footer .btn-primary').click();
-      await page.locator('.mod-review-body .mod-notice').filter({hasText:'Review again'}).waitFor();
-      assert.equal(await page.locator('.mod-failed-list li').count(), 0);
-      await page.locator('.mod-browser-footer .btn-primary').click();
-      await page.locator('.mod-review-body').waitFor();
-      assert.equal(await page.evaluate(() => window.__nativeTest.modReviews.length), 2);
-      assert.equal(await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'modPrepare').at(-1)[3].length), 2);
-      assert.equal(await page.locator('.mod-review-list li').count(), 3);
-      await page.locator('.mod-browser-footer .btn-primary').click();
-      await page.waitForFunction(() => document.querySelector('.mod-progress-status')?.textContent === 'Downloading fixture mod');
-      assert.equal(await page.locator('progress').evaluate(el => Math.round(el.value)), 33);
-      await page.locator('.mod-browser-footer .btn-subtle').click();
-      await page.locator('.mod-failed-list li').waitFor();
-      assert.equal(await page.locator('.mod-failed-list li').count(), 1);
-      assert.equal(await page.locator('.mod-success').textContent(), 'Installed 1 files. They are ready in this instance’s Mods list.');
-      assert.equal(await page.evaluate(() => window.__nativeTest.calls.some(call => call[0] === 'modCancel')), true);
-      await page.locator('.mod-browser-footer .btn-primary').click();
-      await page.locator('.mod-review-body').waitFor();
-      assert.equal(await page.evaluate(() => window.__nativeTest.modReviews.length), 3);
-      assert.equal(await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'modPrepare').at(-1)[3].length), 1);
-      assert.equal(await page.locator('.mod-review-list li').count(), 1);
-    }
-    await page.keyboard.press('Escape');
-    await modDialog.waitFor({state:'detached'});
-    assert.equal(await page.locator('.instance-editor-window').evaluate(el => el.inert), false);
-    await page.waitForFunction(() => document.activeElement.matches('.editor-download-mods'));
-    await page.locator('.editor-sidebar button[data-section="notes"]').click();
-    await page.locator('#editor-notes').fill('Saved notes from the editor');
-    await page.locator('.editor-save').click();
-    await page.waitForFunction(() => window.__nativeTest.editor.notes === 'Saved notes from the editor');
-    await page.locator('#editor-notes').fill('Unwanted unsaved notes');
-    await page.keyboard.press('Escape');
-    await page.locator('.editor-discard-confirm').waitFor();
-    assert.equal(await page.locator('.editor-discard-confirm').getAttribute('role'), 'alertdialog');
-    assert.equal(await page.locator('.editor-workspace').evaluate(el => el.inert), true);
-    await page.keyboard.press('Shift+Tab');
-    assert.equal(await page.locator('.editor-discard-confirm button').last().evaluate(el => el === document.activeElement), true);
-    await page.keyboard.press('Tab');
-    assert.equal(await page.locator('.editor-discard-confirm button').first().evaluate(el => el === document.activeElement), true);
-    await page.screenshot({path:resolve(output, `discard-${locale}.png`)});
-    await page.locator('.editor-discard-confirm button').first().click();
-    assert.equal(await page.locator('#editor-notes').inputValue(), 'Unwanted unsaved notes');
-    await page.locator('.editor-sidebar button[data-section="memory"]').click();
-    await page.locator('.editor-discard-confirm button').last().click();
-    if (locale === 'en_US') {
-      const maximum = page.locator('.editor-fields input').nth(1);
-      await maximum.fill('12000');
-      assert.equal(await page.locator('.editor-footer button').last().textContent(), 'Save & Close');
-      assert.equal(await page.locator('.editor-footer .editor-save').count(), 1);
-      const saveButton = await page.locator('.editor-footer .editor-save').boundingBox();
-      const closeButton = await page.locator('.editor-footer button').last().boundingBox();
-      assert.ok(saveButton.x + saveButton.width <= closeButton.x);
-      await maximum.fill('127');
-      await page.locator('.editor-footer .editor-save').click();
-      assert.equal(await maximum.getAttribute('aria-invalid'), 'true');
-      assert.equal(await maximum.evaluate(el => el === document.activeElement), true);
-      assert.equal(await page.evaluate(() => window.__nativeTest.editor.settings.maxMemory), 4096);
-      await maximum.fill('12000');
-      await page.evaluate(() => { window.__nativeTest.editor.saveFailure = {ok:false,error:'Fixture JVM argument rejected',field:'jvmArgs'}; });
-      await page.locator('.editor-footer button').last().click();
-      assert.equal(await page.locator('.instance-editor-window').count(), 1);
-      await page.locator('[data-setting="jvmArgs"] .editor-field-error').waitFor();
-      await page.waitForFunction(() => { const el=document.querySelector('[data-setting="jvmArgs"]'); const a=el.getBoundingClientRect(); const b=el.closest('.editor-content').getBoundingClientRect(); return a.top >= b.top && a.top < b.bottom; });
-      await page.evaluate(() => { delete window.__nativeTest.editor.saveFailure; });
-      await page.locator('.editor-footer .editor-save').click();
-      await page.waitForFunction(() => window.__nativeTest.editor.settings.maxMemory === 12000);
-      await page.locator('[data-section=memory]').click();
-      await maximum.fill('12500');
-      await page.evaluate(() => { const {state,host}=window.__nativeTest; state.instances.find(item => item.id === 'fixture-1').running=true; host.stateChanged.emit(structuredClone(state)); });
-      await page.waitForFunction(() => document.querySelector('[data-setting="maxMemory"] input').disabled);
-      assert.equal(await page.locator('[data-setting="overrideMemory"] input').isDisabled(), true);
-      assert.equal(await maximum.inputValue(), '12500');
-      await page.evaluate(() => { const {state,host}=window.__nativeTest; state.instances.find(item => item.id === 'fixture-1').running=false; host.stateChanged.emit(structuredClone(state)); });
-      await page.waitForFunction(() => !document.querySelector('[data-setting="maxMemory"] input').disabled);
-      assert.equal(await maximum.inputValue(), '12500');
-    }
-    await page.locator('.editor-fields input').first().fill('1024');
-    await page.locator('.editor-save').click();
-    await page.waitForFunction(() => window.__nativeTest.editor.settings.minMemory === 1024);
-    await page.locator('.editor-sidebar button[data-section="log"]').click();
-    await page.locator('.editor-console').waitFor();
-    if (locale === 'en_US') {
-      const reads = await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'instanceDetails' && call[2] === 'log').length);
-      await page.waitForTimeout(2800);
-      assert.ok(await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'instanceDetails' && call[2] === 'log').length) > reads, 'Active console did not refresh');
-      await page.evaluate(() => { window.__originalHasFocus = document.hasFocus; document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); });
-      const pausedReads = await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'instanceDetails').length);
-      assert.equal(await page.locator('.launcher').evaluate(el => el.classList.contains('is-unfocused')), true);
-      assert.equal(await page.locator('.navigation.glass').evaluate(el => getComputedStyle(el).transitionDuration), '0s');
-      assert.equal(await page.locator('.navigation.glass').evaluate(el => getComputedStyle(el).backdropFilter), 'none');
-      await page.waitForTimeout(2800);
-      assert.equal(await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'instanceDetails').length), pausedReads, 'Unfocused console still refreshed');
-      await page.evaluate(() => { document.hasFocus = window.__originalHasFocus; window.dispatchEvent(new Event('focus')); });
-      assert.equal(await page.locator('.launcher').evaluate(el => el.classList.contains('is-unfocused')), false);
-      assert.equal(await page.locator('.navigation.glass').evaluate(el => getComputedStyle(el).backdropFilter), 'none');
-    }
-    await page.locator('.editor-toolbar input[type=checkbox]').uncheck();
-    assert.equal(await page.locator('.editor-console').evaluate(el => el.classList.contains('wrap-lines')), false);
-    await page.locator('.editor-toolbar button').first().click();
-    await page.waitForFunction(() => window.__nativeTest.calls.some(call => call[0] === 'instanceCommand' && call[2] === 'copyLog'));
-    const consoleHeading = await page.locator('.editor-section-header h3').textContent();
-    if (locale !== 'en_US') assert.notEqual(consoleHeading.trim(), 'Console');
-    await page.evaluate(() => document.fonts.ready);
-    const fontStyle = await page.locator('.editor-section-header h3').evaluate(el => ({family:getComputedStyle(el).fontFamily,weight:getComputedStyle(el).fontWeight}));
-    if (['en_US','th'].includes(locale)) { assert.ok(fontStyle.family.includes('K2D')); assert.equal(fontStyle.weight, '600'); }
-    const session = await page.context().newCDPSession(page);
-    await session.send('DOM.enable'); await session.send('CSS.enable');
-    const {root} = await session.send('DOM.getDocument');
-    const {nodeId} = await session.send('DOM.querySelector', {nodeId:root.nodeId,selector:'.editor-section-header h3'});
-    const {fonts} = await session.send('CSS.getPlatformFontsForNode', {nodeId});
-    if (['en_US','th'].includes(locale)) assert.ok(fonts.some(font => font.isCustomFont && font.familyName === 'K2D' && font.postScriptName === 'K2D-SemiBold'), JSON.stringify(fonts));
-    await session.detach();
-    await page.screenshot({path:resolve(output, `editor-${locale}.png`)});
-    await page.locator('.editor-toolbar button').nth(1).click();
-    await page.waitForFunction(() => window.__nativeTest.editor.log === '');
-    await page.evaluate(() => { window.__nativeTest.editor.failSection = 'worlds'; });
-    await page.locator('.editor-sidebar button[data-section="worlds"]').click();
-    await page.locator('.editor-error').filter({hasText:'Fixture editor read failed'}).waitFor();
-    await page.evaluate(() => { window.__nativeTest.editor.failSection = ''; });
-    await page.locator('.editor-error button').click();
-    await page.locator('.editor-error').waitFor({state:'detached'});
-    for (const section of ['versions','resourcepacks','shaderpacks','worlds','screenshots','otherlogs']) {
-      const tab = page.locator('.editor-sidebar button[data-section="' + section + '"]');
-      await tab.click();
-      const label = await tab.textContent();
-      await page.locator('.editor-section-header h3').filter({hasText:label}).waitFor();
-      if (locale !== 'en_US') assert.ok(!['Versions','Resource packs','Shader packs','Worlds','Screenshots','Other logs'].includes(label.trim()), 'Untranslated editor tab');
-    }
-    for (const [width,height] of [[640,480],[1920,1080]]) {
-      await page.setViewportSize({width,height});
-      const footer = await page.locator('.editor-footer button').last().boundingBox();
-      assert.ok(footer && footer.x + footer.width <= width && footer.y + footer.height <= height, `Editor footer clipped at ${width}x${height}`);
-      assert.equal(await page.locator('.instance-editor-window').evaluate(el => el.scrollWidth > el.clientWidth), false);
-    }
-    await page.setViewportSize({width:1100,height:750});
-    await page.locator('.editor-sidebar button[data-section="log"]').click();
-    await page.locator('.editor-section-header h3').filter({hasText:await page.locator('.editor-sidebar button[data-section="log"]').textContent()}).waitFor();
-    await page.waitForFunction(() => document.querySelector('.editor-content').getAttribute('aria-busy') === 'false');
-    await page.locator('.editor-footer button').first().focus();
-    await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
-    assert.equal(await page.locator('.instance-editor-window button').first().evaluate(el => el === document.activeElement), true);
-    await page.keyboard.press('Escape');
-    await page.locator('.instance-editor-window').waitFor({state:'detached'});
-    await page.waitForFunction(() => document.querySelectorAll('.instance-select')[1] === document.activeElement);
-    if (locale === 'en_US') {
-      await page.locator('.instance-select').nth(1).click({button:'right'});
-      await page.locator('.instance-context-menu button').nth(1).click();
-      await page.locator('.editor-sidebar button[data-section="notes"]').click();
-      await page.locator('#editor-notes').fill('Saved and closed');
-      await page.locator('.editor-footer button').last().click();
-      await page.locator('.instance-editor-window').waitFor({state:'detached'});
-      assert.equal(await page.evaluate(() => window.__nativeTest.editor.notes), 'Saved and closed');
-    }
-    const readsBeforeClose = await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'instanceDetails').length);
-    await page.waitForTimeout(2700);
-    assert.equal(await page.evaluate(() => window.__nativeTest.calls.filter(call => call[0] === 'instanceDetails').length), readsBeforeClose);
-    await page.locator('.instance-row').first().hover();
-    await page.waitForTimeout(300);
-    const hoverBounds = await page.locator('.instance-row').first().evaluate(row => { const bounds = row.getBoundingClientRect(); const list = row.closest('.instance-list').getBoundingClientRect(); return {right:bounds.right,left:bounds.left,listRight:list.right,listLeft:list.left}; });
-    assert.ok(hoverBounds.right <= hoverBounds.listRight + 1 && hoverBounds.left >= hoverBounds.listLeft - 1, 'Hovered instance row is clipped');
-    for (const [index, command] of [[0,'launch'], [2,'folder'], [4,'rename'], [5,'changeGroup'], [6,'copy'], [7,'export'], [8,'delete']]) {
-      await page.locator('.instance-select').filter({hasText:'Test fixture 01'}).click({button:'right'});
-      await page.locator('.instance-context-menu button').nth(index).click();
-      await page.waitForFunction(command => window.__nativeTest.calls.at(-1)?.[0] === command, command);
-      assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.at(-1)), [command, 'fixture-1']);
-    }
-    await page.locator('.instance-select').filter({hasText:'Test fixture 01'}).click({button:'right'});
-    await page.locator('.instance-context-menu button').nth(3).click();
-    await page.waitForFunction(() => window.__nativeTest.state.instances.find(i => i.id === 'fixture-1').pinned);
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.at(-1)), ['preference', 'pin', {id:'fixture-1', pinned:true}]);
-    await page.evaluate(() => { window.__nativeTest.state.instances.find(i => i.id === 'fixture-1').running = true; window.__nativeTest.host.stateChanged.emit(structuredClone(window.__nativeTest.state)); });
-    await page.locator('.instance-select').filter({hasText:'Test fixture 01'}).click({button:'right'});
-    await page.locator('.instance-context-menu button').nth(9).click();
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.at(-1)), ['kill', 'fixture-1']);
-    await page.evaluate(() => { window.__nativeTest.state.instances.find(i => i.id === 'fixture-1').running = false; window.__nativeTest.host.stateChanged.emit(structuredClone(window.__nativeTest.state)); });
-    await page.locator('.instance-select').nth(2).focus(); await page.keyboard.press('Shift+F10');
-    await page.locator('.instance-context-menu').waitFor(); await page.keyboard.press('Escape');
-    await page.waitForFunction(() => document.querySelectorAll('.instance-select')[2] === document.activeElement);
-    assert.equal(await page.locator('.instance-select').nth(2).evaluate(el => el === document.activeElement), true);
-    await page.evaluate(() => window.__nativeTest.host.accountsRequested.emit());
-    await page.locator('.empty-accounts').waitFor();
-    assert.equal(await page.locator('.modal-footer .btn-primary').evaluate(el => el === document.activeElement), true);
-    if (['en_US','th'].includes(locale)) {
-      const body = await page.locator('.empty-accounts p').evaluate(el => ({family:getComputedStyle(el).fontFamily,weight:getComputedStyle(el).fontWeight}));
-      assert.ok(body.family.includes('K2D')); assert.equal(body.weight, '400');
-      const regularSession = await page.context().newCDPSession(page);
-      await regularSession.send('DOM.enable'); await regularSession.send('CSS.enable');
-      const {root} = await regularSession.send('DOM.getDocument');
-      const {nodeId} = await regularSession.send('DOM.querySelector', {nodeId:root.nodeId,selector:'.empty-accounts p'});
-      const {fonts} = await regularSession.send('CSS.getPlatformFontsForNode', {nodeId});
-      assert.ok(fonts.some(font => font.isCustomFont && font.postScriptName === 'K2D-Regular'), JSON.stringify(fonts));
-      await regularSession.detach();
-    }
-    await page.waitForTimeout(300);
-    await page.screenshot({path:resolve(output, `accounts-${locale}.png`)});
-    await page.locator('.modal-footer .btn-primary').click();
-    assert.equal(await page.evaluate(() => window.__nativeTest.calls.at(-1)[0]), 'addMicrosoft');
-    await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
-    assert.equal(await page.locator('.modal-close-btn').evaluate(el => el === document.activeElement), true);
-    await page.keyboard.press('Escape');
-    await page.locator('.empty-accounts').waitFor({state:'detached'});
-    await page.locator('.account-actions .settings-button').click();
-    await page.locator('.settings-tab-btn').nth(1).click();
-    await page.locator('.java-options').waitFor();
-    assert.equal(await page.locator('.wordmark').textContent(), ({en_US:'Welcome!',th:'ยินดีต้อนรับ!','zh_CN':'欢迎！','zh_TW':'歡迎！'})[locale]);
-    await page.locator('.settings-tab-btn[data-tab=memory]').click();
-    assert.equal(await page.locator('.ram-preset').count(), 16);
-    assert.equal(await page.locator('.ram-preset.safe').count(), 8);
-    assert.equal(await page.locator('.ram-preset.caution').count(), 6);
-    assert.equal(await page.locator('.ram-preset.danger').count(), 2);
-    await page.locator('.ram-preset').last().scrollIntoViewIfNeeded();
-    await page.screenshot({path:resolve(output, `memory-32gb-${locale}.png`)});
-    await page.locator('.ram-preset').last().click();
-    assert.equal(await page.evaluate(() => window.__nativeTest.state.launcherSettings.maxMem), 32768);
-    await page.evaluate(() => { window.__nativeTest.state.totalMemoryMb = 16384; window.__nativeTest.host.stateChanged.emit(structuredClone(window.__nativeTest.state)); });
-    await page.waitForFunction(() => document.querySelectorAll('.ram-preset:disabled').length === 8);
-    const maxMemory = page.locator('.settings-dialog input[type="number"]').first();
-    await maxMemory.fill('32768'); await maxMemory.press('Tab');
-    assert.equal(await page.evaluate(() => window.__nativeTest.calls.at(-1)[2]), 32768);
-    await page.evaluate(() => { window.__nativeTest.state.totalMemoryMb = 32768; window.__nativeTest.state.accountName = 'AwakePlayer'; window.__nativeTest.host.stateChanged.emit(structuredClone(window.__nativeTest.state)); });
-    await page.waitForFunction(() => document.querySelector('.wordmark').textContent.includes('AwakePlayer'));
-    await page.locator('.settings-tab-btn[data-tab=java]').click();
-    assert.equal(await page.locator('.java-option').count(), 8);
-    await page.locator('.modal-overlay').evaluate(async el => {
-      await document.fonts.ready;
-      await Promise.all(el.getAnimations({subtree: true}).map(animation => animation.finished));
-    });
-    await page.evaluate(() => {
-      const host = window.__nativeTest.host;
-      const select = host.setJavaProfile.bind(host);
-      window.__nativeTest.selectJavaImmediately = select;
-      host.setJavaProfile = (id, profile, cb) => select(id, profile, result => setTimeout(() => cb(result), 180));
-    });
-    for (const profile of ['minecraft', 'awake', 'graalvm', 'zulu']) {
-      const frames = await page.evaluate(profile => new Promise(resolve => {
-        const pane = document.querySelector('.settings-content-pane');
-        const grid = document.querySelector('.java-options');
-        const description = document.querySelector('.java-picker-description');
-        const memory = document.querySelector('.setting-block');
-        const samples = [];
-        const start = performance.now();
-        const sample = () => {
-          samples.push([grid.getBoundingClientRect().y, description.getBoundingClientRect().height,
-            memory.getBoundingClientRect().y, pane.scrollTop, Number(getComputedStyle(grid.firstElementChild).opacity)]);
-          if (performance.now() - start < 400) requestAnimationFrame(sample);
-          else resolve(samples);
-        };
-        sample();
-        document.querySelector(`[data-java-profile="${profile}"]`).click();
-      }), profile);
-      for (const [column, label] of ['choices position', 'description height', 'arguments position', 'scroll position', 'choice opacity'].entries()) {
-        const values = frames.map(frame => frame[column]);
-        assert.ok(Math.max(...values) - Math.min(...values) < .1, `${locale}/${profile}: Java ${label} flickers (${Math.min(...values)} to ${Math.max(...values)})`);
-      }
-    }
-    await page.evaluate(() => { window.__nativeTest.host.setJavaProfile = window.__nativeTest.selectJavaImmediately; });
-    await page.locator('[data-java-profile="zulu"]').click();
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.at(-1)), ['setJavaProfile', '', 'zulu']);
-    await page.screenshot({path:resolve(output, `java-global-${locale}.png`)});
-    if (locale !== 'en_US') assert.notEqual((await page.locator('.java-picker-heading h3').textContent()).trim(), 'Java runtime');
-    await page.locator('[data-java-profile="awake"]').focus(); await page.keyboard.press('Enter');
-    await page.waitForFunction(() => window.__nativeTest.globalJava.profile === 'awake');
-    await page.locator('.settings-tab-btn').first().click();
-    await page.locator('.settings-tab-btn').nth(3).click();
-    await page.locator('#gpu-preference').waitFor();
-    assert.equal(await page.locator('.gpu-devices li').count(), 2);
-    await chooseDropdown(page, 'gpu-preference', 'highPerformance');
-    await page.waitForFunction(() => window.__nativeTest.state.gpuMode === 'highPerformance');
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.calls.at(-1)), ['setGpuPreference','highPerformance']);
-    await page.screenshot({path:resolve(output, `gpu-global-${locale}.png`)});
-    await page.locator('.settings-tab-btn').first().click();
-    for (const code of ['zh-CN','zh-TW','th','en']) {
-      await page.locator('#settings-lang').click();
-      await page.locator('#settings-language-' + code).click();
-      await page.waitForFunction(code => document.documentElement.lang === code, code);
-      assert.equal(await page.locator('#settings-lang').getAttribute('aria-expanded'), 'false');
-    }
-    await page.locator('#settings-lang').focus(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('End'); await page.keyboard.press('Enter');
-    await page.waitForFunction(() => document.documentElement.lang === 'zh-TW');
-    await page.locator('#settings-lang').click(); await page.screenshot({path:resolve(output, `language-${locale}.png`)});
-    await page.keyboard.press('Escape'); assert.equal(await page.locator('.settings-dialog').isVisible(), true);
-    await page.keyboard.press('Escape');
-    await page.locator('.creation-actions button').first().click();
-    await page.locator('.version-choice').first().waitFor();
-    await page.locator('.create-modal-footer button[type=submit]').click();
-    const custom = await page.evaluate(() => window.__nativeTest.calls.at(-1));
-    assert.equal(custom[0], 'createQuick'); assert.equal(JSON.parse(custom[1]).version, '1.21.1');
-    await page.locator('.creation-actions button').first().click();
-    for (const provider of ['curseforge','modrinth','atlauncher','ftb','ftb-legacy','ftb-app','technic']) {
-      await page.locator('.platform-tab[data-source="' + provider + '"]').click();
-      await page.waitForFunction(provider => document.querySelector('.modpack-info h4')?.textContent === provider + ' API fixture 0', provider);
-      assert.equal(await page.locator('.create-modal-footer button[type=submit]').isDisabled(), true);
-      await page.locator('.modpack-card button').first().click();
-      await page.locator('#pack-version option').waitFor({state:'attached'});
-      assert.equal(await page.locator('#pack-version').inputValue(), 'release-123');
-      assert.equal(await page.locator('.create-modal-footer button[type=submit]').isEnabled(), true);
-      if (provider === 'curseforge') {
-        await page.locator('.catalog-more').click();
-        await page.waitForFunction(() => document.querySelectorAll('.modpack-card').length === 2);
-        await page.screenshot({path:resolve(output, `provider-${locale}.png`)});
-      }
-    }
-    await page.locator('.create-modal-footer button[type=submit]').click();
-    const install = await page.evaluate(() => window.__nativeTest.calls.at(-1));
-    assert.equal(install[0], 'installPack'); assert.equal(JSON.parse(install[1]).provider, 'technic'); assert.equal(JSON.parse(install[1]).versionId, 'release-123');
-    await page.locator('.creation-actions button').first().click();
-    await page.locator('.platform-tab[data-source="modrinth"]').click();
-    await page.locator('.platform-content input[type=search]').fill('fail');
-    await page.getByText('Test provider unavailable').waitFor();
-    assert.equal(await page.locator('.modpack-card').count(), 0);
-    await page.locator('.platform-content input[type=search]').fill('empty');
-    await page.waitForFunction(() => !document.querySelector('.modpack-list-container').getAttribute('aria-busy') || document.querySelector('.modpack-list-container').getAttribute('aria-busy') === 'false');
-    assert.equal(await page.locator('.modpack-card').count(), 0);
-    await page.locator('.platform-content input[type=search]').fill('slow');
-    await page.waitForFunction(() => window.__nativeTest.calls.some(call => call[0] === 'searchPacks' && call[2] === 'slow'));
-    await page.locator('.platform-tab[data-source="curseforge"]').click();
-    await page.waitForFunction(() => document.querySelector('.modpack-info h4')?.textContent?.startsWith('curseforge'));
-    await page.waitForTimeout(1100);
-    assert.equal(await page.locator('.modpack-info h4').first().textContent(), 'curseforge API fixture 0');
-    for (const [width,height] of [[640,480],[1920,1080]]) {
-      await page.setViewportSize({width,height});
-      const footer = await page.locator('.create-modal-footer button[type=submit]').boundingBox();
-      assert.ok(footer && footer.x + footer.width <= width && footer.y + footer.height <= height, `Create footer clipped at ${width}x${height}`);
-      assert.equal(await page.locator('.create-instance-window').evaluate(el => el.scrollWidth > el.clientWidth), false);
-    }
-    await page.keyboard.press('Escape');
-    await page.locator('.creation-actions button').nth(1).click();
-    await page.locator('.import-drop-zone').click();
-    await page.locator('#import-url').waitFor();
-    await page.waitForFunction(() => document.querySelector('#import-url').value.startsWith('file:'));
-    await page.locator('.create-modal-footer button[type=submit]').click();
-    const imported = await page.evaluate(() => window.__nativeTest.calls.at(-1));
-    assert.equal(imported[0],'importArchive'); assert.equal(JSON.parse(imported[1]).url,'file:///C:/test/fixture.mrpack');
-    await page.close();
-  }
-  const page = await browser.newPage();
-  await page.goto(`${origin}/?count=0`); await page.locator('.empty-state').waitFor();
-  await page.setViewportSize({width:1320,height:780});
-  await page.locator('.account-actions .settings-button').click();
-  await page.locator('.settings-tab-btn').nth(4).click();
-  assert.equal(await page.locator('.settings-dialog .update-versions dd').first().textContent(), '0.3.0');
-  assert.equal(await page.locator('.settings-dialog .update-versions dd').nth(1).textContent(), '0.5.0');
-  assert.ok((await page.locator('.settings-dialog .update-notes p').textContent()).includes('<script>'));
-  await page.locator('.settings-dialog .update-footer .btn-primary').click();
-  assert.equal(await page.evaluate(() => window.__nativeTest.calls.some(call => call[0] === 'checkForUpdates')), true);
-  await page.screenshot({path:resolve(output, 'settings-updates.png')});
-  await page.locator('.settings-dialog > .modal-header .modal-close-btn').click();
-  await page.evaluate(() => {
-    const {host,state} = window.__nativeTest;
-    const entry = {id:'current/skin-fixture',name:'Saved skin',variant:'SLIM',textureHash:'a'.repeat(64),textureUrl:'awake://ui/images/0123456789abcdef.png',previewUrl:''};
-    const minecraftDefault = {...entry,id:'default/steve/CLASSIC',name:'Steve',variant:'CLASSIC',textureHash:'b'.repeat(64)};
-    const skin = {ok:true,accountId:'skin-fixture',editable:true,current:entry,minecraftDefault,defaults:[minecraftDefault],saved:[],capes:[{id:'pan',name:'Pan',textureUrl:entry.textureUrl}],capeId:'pan'};
-    window.__nativeTest.skinCalls = [];
-    host.skinState = (id,cb) => cb(structuredClone(skin));
-    host.skinCommand = (request,id,command,payload,cb) => {
-      window.__nativeTest.skinCalls.push([command,payload]);
-      if (command === 'saveLocal') {
-        skin.saved.push({...skin.current,id:'local/fixture',name:payload.name,variant:payload.variant});
-      } else if (command === 'reset') {
-        skin.current = {...minecraftDefault,id:entry.id,name:'Saved Minecraft default'};
-        skin.capeId = payload.capeId;
-        skin.capes[0].textureUrl = '';
-      } else if (command === 'capes') skin.capes[0].textureUrl = entry.textureUrl;
-      cb({ok:true}); host.catalogFinished.emit(request,structuredClone(skin));
+  return [...problems];
+}
+
+// Library
+
+check('five hundred instances render, search and scroll quickly', { query: 'count=500', alone: true }, async page => {
+  assert.equal(await page.locator('.instance-card').count(), 500);
+  assert.equal(await page.locator('.instance-card').first().evaluate(card => getComputedStyle(card).contentVisibility), 'auto');
+  const milliseconds = await page.evaluate(async () => {
+    const input = document.querySelector('#instance-search');
+    const time = async value => {
+      const start = performance.now();
+      input.value = value; input.dispatchEvent(new Event('input'));
+      await new Promise(done => setTimeout(done));
+      document.querySelector('.page-scroll').getBoundingClientRect();
+      return performance.now() - start;
     };
-    state.accounts = [{id:'skin-fixture',name:'Fixture',active:true,valid:true,type:'microsoft'}];
-    state.accountName = 'Fixture'; host.stateChanged.emit(structuredClone(state));
+    const result = [];
+    for (const value of ['f', 'fi', 'fixture 4', 'fixture 49', 'fixture 499', '']) result.push(await time(value));
+    return result;
   });
-  await page.locator('.welcome-name').click();
+  assert.ok(Math.max(...milliseconds) < 400, `Search took ${milliseconds.map(Math.round)} ms`);
+  assert.equal(await page.locator('.instance-card').count(), 500);
+  const push = await page.evaluate(() => {
+    const { host, state } = window.__nativeTest;
+    const changed = new Set(), observer = new MutationObserver(records => records.forEach(record => changed.add(record.target.parentElement?.closest('.instance-item')?.dataset.id ?? record.target.dataset?.id)));
+    observer.observe(document.querySelector('#library-items'), { subtree: true, childList: true, attributes: true });
+    state.instances[7].running = true;
+    host.stateChanged.emit(structuredClone(state));
+    return new Promise(done => setTimeout(() => { observer.disconnect(); done([...changed]); }, 50));
+  });
+  assert.deepEqual(push, ['fixture-7'], 'A push touches only the card that changed');
+});
+
+check('groups are sections, and tabs and the search narrow them', {}, async page => {
+  const headings = () => page.locator('.library-section h2').allTextContents();
+  assert.deepEqual(await headings(), ['Test group25', 'No group25']);
+  assert.deepEqual((await cards(page)).slice(0, 2), ['fixture-1', 'fixture-3']);
+  await page.locator('.library-scopes [data-tab="group:Test group"]').click();
+  assert.equal(await page.locator('.instance-item').count(), 25);
+  assert.deepEqual(await headings(), []);
+  await page.locator('.library-scopes [data-tab="all"]').click();
+  await page.keyboard.press('Control+f');
+  await focused(page, '#instance-search');
+  await page.keyboard.type('fixture 4');
+  assert.equal(await page.locator('.instance-item').count(), 10);
+  assert.deepEqual(await page.locator('.library-scopes .tab-count').allTextContents(), ['10', '5']);
+  await page.keyboard.type('zzz');
+  await page.locator('.library-no-results .clear-filters').click();
+  assert.equal(await page.locator('.instance-item').count(), 50);
+  await page.locator('#instance-search').fill('fixture 49');
+  await page.keyboard.press('Enter');
+  await pageIs(page, 'instance');
+  assert.equal(await page.locator('.instance-page').getAttribute('data-id'), 'fixture-49');
+  await page.locator('#play').click();
+  assert.deepEqual(await last(page), ['launch', 'fixture-49']);
+  await page.keyboard.press('Control+f');
+  await pageIs(page, 'library');
+  await focused(page, '#instance-search');
+});
+
+check('arrow keys walk the grid in two dimensions', { query: 'count=14' }, async page => {
+  const position = () => page.evaluate(() => { const { left, top } = document.activeElement.closest('.instance-item').getBoundingClientRect(); return { left, top: top + document.querySelector('.page-scroll').scrollTop }; });
+  const order = await cards(page);
+  assert.equal(await page.locator('.instance-select[tabindex="0"]').count(), 1);
+  await page.locator('.instance-select').first().focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await activeCard(page), order[1]);
+  const from = await position();
+  await page.keyboard.press('ArrowDown');
+  const below = await position();
+  assert.ok(Math.abs(below.left - from.left) < 2 && below.top > from.top, 'Down keeps the column');
+  await page.keyboard.press('ArrowDown');
+  assert.ok((await position()).top > below.top, 'Down crosses the group heading');
+  await page.keyboard.press('End');
+  assert.equal(await activeCard(page), order.at(-1));
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await activeCard(page), order.at(-1));
+  await page.keyboard.press('Home');
+  assert.equal(await activeCard(page), order[0]);
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await activeCard(page), order[0]);
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('.instance-select[tabindex="0"]').count(), 1);
+  await page.keyboard.press('Tab');
+  assert.equal(await activeCard(page), order[1], 'The card tools follow the card in the tab order');
+  await page.keyboard.press('Shift+Tab');
+  assert.notEqual(await page.evaluate(() => getComputedStyle(document.activeElement.closest('.instance-item').querySelector('.instance-select'), '::after').outlineStyle), 'none', 'The focused card has a ring');
+  await page.keyboard.press('Enter');
+  await pageIs(page, 'instance');
+  assert.equal(await page.locator('.instance-page').getAttribute('data-id'), order[1]);
+});
+
+check('the buttons on a card never open its page', { query: 'count=4' }, async page => {
+  const card = page.locator('.instance-item[data-id="fixture-2"]');
+  await card.hover();
+  await card.locator('.card-play').click();
+  assert.deepEqual(await last(page), ['launch', 'fixture-2']);
+  await change(page, ({ state }) => { state.instances[2].running = true; });
+  await card.locator('.card-play.is-stop').click();
+  assert.deepEqual(await last(page), ['kill', 'fixture-2']);
+  await card.locator('.pin-toggle').click();
+  assert.deepEqual(await last(page), ['preference', 'pin', { id: 'fixture-2', pinned: true }]);
+  assert.equal(await card.locator('.pin-toggle').getAttribute('aria-pressed'), 'true');
+  assert.equal((await cards(page)).indexOf('fixture-2'), 2, 'A pinned card leads its group');
+  await page.locator('.library-scopes [data-tab=pinned]').click();
+  assert.deepEqual(await cards(page), ['fixture-2']);
+  await card.locator('.card-more').click();
+  await page.locator('.action-menu').waitFor();
+  assert.equal(await page.locator('.launcher').getAttribute('data-page'), 'library');
+});
+
+check('the context menu runs every command and gives the focus back', { query: 'count=6' }, async page => {
+  const select = page.locator('.instance-item[data-id="fixture-1"] .instance-select');
+  for (const command of ['launch', 'folder', 'rename', 'changeGroup', 'copy', 'export', 'delete']) {
+    await select.click({ button: 'right' });
+    await page.locator(`.action-menu [data-action=${command}]`).click();
+    await gone(page, '.action-menu');
+    assert.deepEqual(await last(page), [command, 'fixture-1']);
+  }
+  await select.click({ button: 'right' });
+  await page.locator('.action-menu [data-action=pin]').click();
+  assert.deepEqual(await last(page), ['preference', 'pin', { id: 'fixture-1', pinned: true }]);
+  await change(page, ({ state }) => { state.instances[1].running = true; });
+  await select.click({ button: 'right' });
+  assert.deepEqual(await page.locator('.action-menu button:disabled').evaluateAll(items => items.map(item => item.dataset.action)), ['copy', 'export', 'delete']);
+  await page.locator('.action-menu [data-action=kill]').click();
+  assert.deepEqual(await last(page), ['kill', 'fixture-1']);
+  await select.focus();
+  await page.keyboard.press('Shift+F10');
+  await focused(page, '.action-menu [data-action=kill]');
+  await page.keyboard.press('ArrowDown');
+  await focused(page, '.action-menu [data-action=edit]');
+  await page.keyboard.press('Escape');
+  await gone(page, '.action-menu');
+  assert.equal(await activeCard(page), 'fixture-1');
+  await page.setViewportSize({ width: 960, height: 600 });
+  await page.locator('.instance-item').last().locator('.instance-select').click({ button: 'right' });
+  const box = await page.locator('.action-menu').boundingBox();
+  assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= 960 && box.y + box.height <= 600, 'The menu stays inside the window');
+  await page.locator('.action-menu [data-action=log]').click();
+  await page.locator('.editor-content[data-active-section=log]').waitFor();
+});
+
+check('the list view is a preference with its own rows', { query: 'count=8' }, async page => {
+  assert.equal(await page.locator('#view-grid').getAttribute('aria-pressed'), 'true');
+  await page.locator('#view-list').click();
+  assert.deepEqual(await last(page), ['preference', 'compact', true]);
+  assert.equal(await page.locator('.instance-row').count(), 8);
+  assert.equal(await page.locator('.instance-card, .library-section h2').count(), 0);
+  assert.equal(await page.locator('#view-list').getAttribute('aria-pressed'), 'true');
+  await page.locator('.instance-select').first().focus();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await activeCard(page), (await cards(page))[1]);
+  await page.locator('.instance-item[data-id="fixture-3"] .card-play').click();
+  assert.deepEqual(await last(page), ['launch', 'fixture-3']);
+  await pick(page, 'sort-mode', 'TotalTimePlayed');
+  assert.deepEqual(await last(page), ['preference', 'sortMode', 'TotalTimePlayed']);
+  await page.locator('#view-grid').click();
+  assert.equal(await page.locator('.instance-card').count(), 8);
+});
+
+check('playtime, sorting and the continue band follow the snapshot', { query: 'count=2' }, async page => {
+  assert.equal(await page.locator('.continue').count(), 0, 'Nothing was played yet');
+  const expected = await page.evaluate(() => new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(Date.UTC(2026, 9, 9, 12, 30)));
+  await change(page, ({ state }) => {
+    Object.assign(state.instances[0], { lastLaunch: Date.UTC(2026, 9, 9, 12, 30), lastTimePlayed: 61, totalTimePlayed: 1800 });
+    Object.assign(state.instances[1], { lastLaunch: Date.UTC(2026, 9, 8, 8), lastTimePlayed: 120, totalTimePlayed: 3600 });
+  });
+  assert.equal(await page.locator('.library-playtime strong').textContent(), '1h 30m');
+  assert.equal(await page.locator('.continue h2').textContent(), 'Test fixture 00');
+  await page.locator('.continue-play').click();
+  assert.deepEqual(await last(page), ['launch', 'fixture-0']);
+  await page.locator('#instance-search').fill('fixture 01');
+  assert.equal(await page.locator('.continue').count(), 0);
+  await page.locator('#instance-search').fill('');
+  await page.locator('.continue-open').click();
+  await page.locator('.facts').waitFor();
+  assert.deepEqual((await page.locator('.facts dd').allTextContents()).slice(-3), [expected, '1m 1s', '30m']);
+  await change(page, ({ state }) => { state.instances[1].running = true; });
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.continue h2').textContent(), 'Test fixture 01', 'A running game comes first');
+  assert.equal(await page.locator('.continue-play.is-stop').count(), 1);
+});
+
+check('an empty library offers every way to start', { query: 'count=0' }, async page => {
+  await page.locator('.library-empty .button').nth(1).click();
+  await pageIs(page, 'discover');
+  await go(page, 'library');
+  await page.locator('.library-empty .button').nth(2).click();
+  await page.locator('.create-dialog #import-url').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.library-empty .button').first().click();
+  await page.locator('.create-dialog .version-choice').waitFor();
+});
+
+check('leaving an instance restores the scroll position and the focused card', {}, async page => {
+  const target = page.locator('.instance-item[data-id="fixture-40"] .instance-select');
+  await target.scrollIntoViewIfNeeded();
+  const offset = () => page.locator('.page-scroll').first().evaluate(element => element.scrollTop);
+  const before = await offset();
+  assert.ok(before > 200);
+  for (const leave of [() => page.keyboard.press('Escape'), () => page.keyboard.press('Alt+ArrowLeft'), () => page.locator('.back-button').click()]) {
+    await target.click();
+    await pageIs(page, 'instance');
+    await page.locator('.editor-content[aria-busy=false]').waitFor();
+    await leave();
+    await pageIs(page, 'library');
+    await focused(page, '.instance-item[data-id="fixture-40"] .instance-select');
+    assert.equal(await offset(), before);
+  }
+});
+
+check('a cover that cannot be loaded falls back to the icon', { init: { __state: { instances: [instance('good', { coverUrl: coverUrl(3) }), instance('missing', { coverUrl: 'awake://ui/covers/ffffffffffffffffffffffffffffffff-1' }), instance('outside', { coverUrl: 'https://example.com/cover' })], selectedId: 'good' } }, expected: /404/ }, async page => {
+  const art = id => page.locator(`.instance-item[data-id=${id}]`);
+  await art('missing').locator('.cover-fallback').waitFor();
+  assert.equal(await art('missing').locator('.cover-image').count(), 0);
+  assert.equal(await art('outside').locator('.cover-fallback').count(), 1);
+  await page.waitForFunction(() => document.querySelector('[data-id=good] .cover-image')?.naturalWidth > 0);
+  const box = await art('missing').locator('.card-art').boundingBox();
+  assert.ok(Math.abs(box.width / box.height - 16 / 9) < 0.05, 'The card keeps its shape');
+  await change(page, ({ state }, url) => { state.instances[1].coverUrl = url; }, coverUrl(5));
+  await art('missing').locator('.cover-image').waitFor();
+  await art('missing').locator('.instance-select').click();
+  assert.equal(await page.locator('.reset-cover').count(), 0);
+  await page.locator('.change-cover').click();
+  await page.locator('.reset-cover').click();
+  await gone(page, '.reset-cover');
+  assert.deepEqual(await calls(page, 'coverCommand'), [['coverCommand', 'missing', 'browse'], ['coverCommand', 'missing', 'reset']]);
+});
+
+// Instance page
+
+check('the editor keeps its content mounted and ignores late answers', { query: 'count=2' }, async page => {
+  await open(page);
+  await page.evaluate(() => { window.__nativeTest.editor.holdSection = 'log'; });
+  await page.locator('.editor-tab[data-section=log]').click();
+  await page.locator('.editor-content > .loading-skeleton').waitFor();
+  const deliver = text => page.evaluate(text => { const { editor } = window.__nativeTest; editor.holdSection = ''; if (text) editor.log = text; editor.pending.splice(0).forEach(send => send()); }, text);
+  await deliver();
+  await page.locator('.editor-console').waitFor();
+  await page.evaluate(() => { window.__console = document.querySelector('.editor-console'); });
+  const reads = (await calls(page, 'instanceDetails')).length;
+  await page.evaluate(() => window.__nativeTest.host.editorChanged.emit('other-instance', 'log'));
+  await frames(page);
+  assert.equal((await calls(page, 'instanceDetails')).length, reads);
+  await page.evaluate(() => { window.__nativeTest.editor.holdSection = 'log'; window.__nativeTest.host.editorChanged.emit('fixture-0', 'log'); });
+  await frames(page);
+  assert.equal(await page.evaluate(() => document.querySelector('.editor-console') === window.__console), true);
+  await show(page, 'notes');
+  await deliver('Late console refresh');
+  assert.equal(await page.locator('#editor-notes').inputValue(), 'Existing notes');
+  await page.evaluate(() => { window.__nativeTest.editor.failSection = 'worlds'; });
+  await page.locator('.editor-tab[data-section=worlds]').click();
+  await page.locator('.editor-error').filter({ hasText: 'Fixture editor read failed' }).waitFor();
+  await page.evaluate(() => { window.__nativeTest.editor.failSection = ''; });
+  await page.locator('.editor-error button').click();
+  await gone(page, '.editor-error');
+});
+
+check('the console refreshes only while it is on screen', { query: 'count=2' }, async page => {
+  await open(page, 'fixture-0', 'log');
+  const reads = async () => (await calls(page, 'instanceDetails')).length;
+  const pause = () => page.waitForTimeout(2800);
+  const first = await reads();
+  await pause();
+  assert.ok(await reads() > first, 'An open console refreshes');
+  await page.evaluate(() => { window.__hasFocus = document.hasFocus; document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); });
+  const paused = await reads();
+  await pause();
+  assert.equal(await reads(), paused, 'An unfocused console waits');
+  await page.evaluate(() => { document.hasFocus = window.__hasFocus; window.dispatchEvent(new Event('focus')); });
+  assert.equal(await page.locator('.editor-console.wrap-lines').count(), 1);
+  await page.locator('.editor-toolbar input[type=checkbox]').uncheck();
+  assert.equal(await page.locator('.editor-console.wrap-lines').count(), 0);
+  await page.locator('.editor-copy-log').click();
+  await page.waitForFunction(() => window.__nativeTest.calls.some(call => call[2] === 'copyLog'));
+  await page.locator('.editor-clear-log').click();
+  await page.waitForFunction(() => window.__nativeTest.editor.log === '');
+  await page.keyboard.press('Escape');
+  await pageIs(page, 'library');
+  const left = await reads();
+  await pause();
+  assert.equal(await reads(), left, 'A closed console stops');
+});
+
+check('unsaved work is never lost without a question', { query: 'count=2' }, async page => {
+  await open(page, 'fixture-0', 'notes');
+  const notes = page.locator('#editor-notes'), confirm = page.locator('.editor-discard-confirm');
+  await notes.fill('Saved notes from the editor');
+  await page.locator('.editor-save').click();
+  await gone(page, '.editor-save-bar');
+  assert.equal(await page.evaluate(() => window.__nativeTest.editor.notes), 'Saved notes from the editor');
+  await notes.fill('Unsaved notes');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await confirm.waitFor();
+  assert.equal(await confirm.getAttribute('role'), 'alertdialog');
+  await focused(page, '.editor-keep-editing');
+  assert.equal(await inert(page, '#editor-notes'), true);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await focused(page, '.dialog-close');
+  await page.keyboard.press('Shift+Tab');
+  await focused(page, '.editor-save-continue');
+  await page.locator('.editor-keep-editing').click();
+  assert.equal(await notes.inputValue(), 'Unsaved notes');
+  await page.evaluate(() => window.__nativeTest.host.editorRequested.emit('fixture-1', 'log'));
+  await frames(page);
+  assert.equal(await notes.inputValue(), 'Unsaved notes', 'A native request does not replace unsaved work');
+  for (const way of ['.rail [data-page=settings]', '.back-button', '.editor-tab[data-section=log]']) {
+    await page.locator(way).click();
+    await confirm.waitFor();
+    await page.keyboard.press('Escape');
+    await gone(page, '.editor-discard-confirm');
+  }
+  await page.locator('.back-button').click();
+  await page.locator('.editor-save-continue').click();
+  await pageIs(page, 'library');
+  assert.equal(await page.evaluate(() => window.__nativeTest.editor.notes), 'Unsaved notes');
+  await open(page, 'fixture-0', 'notes');
+  await notes.fill('Thrown away');
+  await page.locator('.back-button').click();
+  await page.locator('.editor-discard-button').click();
+  await pageIs(page, 'library');
+  assert.equal(await page.evaluate(() => window.__nativeTest.editor.notes), 'Unsaved notes');
+});
+
+check('the native side opens the console, and a removed instance closes its page', { query: 'count=3' }, async page => {
+  await page.evaluate(() => window.__nativeTest.host.editorRequested.emit('fixture-1', 'log'));
+  await page.locator('.instance-page[data-id="fixture-1"] .editor-console').waitFor();
+  await page.evaluate(() => window.__nativeTest.host.editorRequested.emit('fixture-1', 'notes'));
+  await page.locator('#editor-notes').waitFor();
+  await change(page, ({ state }) => { state.instances.splice(1, 1); });
+  await pageIs(page, 'library');
+  assert.equal(await page.locator('.instance-item').count(), 2);
+});
+
+check('instance memory and window settings are validated and saved', { query: 'count=2' }, async page => {
+  await open(page, 'fixture-0', 'memory');
+  const maximum = page.locator('[data-setting=maxMemory] input'), save = page.locator('.editor-save');
+  assert.equal(await page.locator('.ram-preset').count(), 16);
+  for (const gb of [10, 30]) {
+    await page.getByRole('button', { name: `${gb} GB`, exact: true }).click();
+    assert.equal(await maximum.inputValue(), String(gb * 1024));
+  }
+  await maximum.fill('127');
+  await save.click();
+  assert.equal(await maximum.getAttribute('aria-invalid'), 'true');
+  assert.equal(await maximum.evaluate(element => element === document.activeElement), true);
+  assert.equal(await page.evaluate(() => window.__nativeTest.editor.settings.maxMemory), 4096);
+  await maximum.fill('12000');
+  await page.evaluate(() => { window.__nativeTest.editor.saveFailure = { ok: false, error: 'Fixture JVM argument rejected', field: 'jvmArgs' }; });
+  await save.click();
+  await page.locator('[data-setting=jvmArgs] .error-text').filter({ hasText: 'Fixture JVM argument rejected' }).waitFor();
+  await page.evaluate(() => { delete window.__nativeTest.editor.saveFailure; });
+  await save.click();
+  await page.waitForFunction(() => window.__nativeTest.editor.settings.maxMemory === 12000);
+  await show(page, 'memory');
+  await maximum.fill('12500');
+  await change(page, ({ state }) => { state.instances[0].running = true; });
+  assert.equal(await maximum.isDisabled(), true);
+  assert.equal(await save.isDisabled(), true);
+  await change(page, ({ state }) => { state.instances[0].running = false; });
+  assert.equal(await maximum.inputValue(), '12500', 'A running game keeps the typed value');
+  await page.locator('.editor-revert').click();
+  assert.equal(await maximum.inputValue(), '12000');
+  await page.locator('[data-setting=overrideMemory] input').uncheck();
+  assert.equal(await page.locator('.ram-preset:disabled').count(), 16);
+  await page.locator('.editor-revert').click();
+  await change(page, ({ state }) => { state.totalMemoryMb = 16384; });
+  assert.equal(await page.getByRole('button', { name: '18 GB', exact: true }).isDisabled(), true);
+  assert.equal(await page.getByRole('button', { name: '14 GB', exact: true }).isEnabled(), true);
+  await show(page, 'settings');
+  await page.locator('[data-setting=width] input').fill('1600');
+  await save.click();
+  await page.waitForFunction(() => window.__nativeTest.editor.settings.width === 1600);
+});
+
+check('instance Java settings inherit, override and keep their own arguments', { query: 'count=2' }, async page => {
+  await change(page, ({ state }) => { Object.assign(state.launcherSettings, { jvmPreset: 'custom', jvmArgs: '-Dawake.global=true' }); });
+  await open(page, 'fixture-1', 'java');
+  await page.locator('.java-options').waitFor();
+  assert.equal(await page.locator('.java-option').count(), 8);
+  assert.equal(await page.locator('.java-option:disabled').count(), 8);
+  await page.locator('.java-inherit input').uncheck();
+  await page.locator('[data-java-profile=microsoft]').click();
+  assert.deepEqual(await last(page), ['setJavaProfile', 'fixture-1', 'microsoft']);
+  await page.locator('[data-java-profile=custom]').click();
+  await page.locator('.java-path output').filter({ hasText: 'C:/fixture-java/bin/javaw.exe' }).waitFor();
+  assert.deepEqual(await last(page), ['browseJava', 'fixture-1']);
+  await page.locator('.java-inherit input').check();
+  const inherit = page.locator('[data-setting=useGlobalJvmArgs] input'), args = page.locator('#instance-jvm-args'), preset = page.locator('#instance-jvm-preset');
+  const saved = async test => { await page.locator('.editor-save').click(); await page.waitForFunction(test); };
+  assert.equal(await args.isDisabled() && await preset.isDisabled(), true);
+  await inherit.uncheck();
+  await pick(page, 'instance-jvm-preset', 'custom');
+  await args.fill('-Dawake.instance=true');
+  await saved(() => window.__nativeTest.editor.settings.jvmArgs === '-Dawake.instance=true' && !window.__nativeTest.editor.settings.useGlobalJvmArgs);
+  for (const name of ['compatible', 'balanced', 'performance']) {
+    await pick(page, 'instance-jvm-preset', name);
+    assert.equal(await args.isDisabled(), true);
+    assert.equal(await args.inputValue(), '-Dawake.instance=true');
+  }
+  await pick(page, 'instance-jvm-preset', 'custom');
+  await inherit.check();
+  await saved(() => window.__nativeTest.editor.settings.useGlobalJvmArgs);
+  assert.equal(await args.inputValue(), '-Dawake.global=true');
+  await inherit.uncheck();
+  assert.equal(await preset.getAttribute('value'), 'custom');
+  assert.equal(await args.inputValue(), '-Dawake.instance=true');
+  assert.equal(await page.evaluate(() => window.__nativeTest.state.launcherSettings.jvmArgs), '-Dawake.global=true');
+});
+
+check('mods are switched, removed after a question and downloaded through a reviewed queue', { query: 'count=2', width: 1100, height: 750 }, async page => {
+  await open(page, 'fixture-1', 'mods');
+  await page.locator('.editor-file-row input[type=checkbox]').uncheck();
+  await page.waitForFunction(() => !window.__nativeTest.editor.mods[0].enabled);
+  await page.locator('.editor-remove').click();
+  await page.locator('.editor-remove-confirm button').first().click();
+  assert.equal(await page.evaluate(() => window.__nativeTest.editor.mods.length), 1);
+  await page.locator('.editor-remove').click();
+  await page.locator('.editor-remove-confirm button').last().click();
+  await page.waitForFunction(() => !window.__nativeTest.editor.mods.length);
+  await page.locator('.editor-add-files').click();
+  await page.waitForFunction(() => window.__nativeTest.calls.some(call => call[2] === 'addFiles'));
+  await page.locator('.editor-download-mods').click();
+  await focused(page, '#mod-browser-search');
+  assert.equal(await inert(page, '.instance-page'), true);
+  for (const provider of ['modrinth', 'curseforge']) {
+    await page.locator(`[data-mod-provider=${provider}]`).click();
+    await page.locator('.mod-result:not(:disabled)').filter({ hasText: `${provider} fixture mod` }).click();
+    await page.locator('#mod-browser-version').filter({ hasText: `1.0 ${provider}` }).waitFor();
+    await page.locator('.mod-add-button').click();
+  }
+  assert.equal(await page.locator('.mod-queue li').count(), 2);
+  await page.locator('.mod-browser .dialog-close').focus();
+  await page.keyboard.press('Shift+Tab');
+  await focused(page, '.mod-review-button');
+  await page.keyboard.press('Tab');
+  await focused(page, '.dialog-close');
+  await page.locator('.mod-review-button').click();
+  assert.equal(await page.locator('.mod-review-list li').count(), 3);
+  assert.equal(await page.locator('.mod-review-list .tag').count(), 1, 'The added dependency is marked');
+  await page.evaluate(() => { window.__nativeTest.earlyInstallFailure = true; });
+  await page.locator('.mod-install').click();
+  await page.locator('.mod-review .error-text').filter({ hasText: 'Review again' }).waitFor();
+  assert.equal(await page.locator('.mod-failed-list li').count(), 0);
+  const prepared = async () => (await calls(page, 'modPrepare')).map(call => call[3].length);
+  await page.locator('.mod-retry').click();
+  await page.locator('.mod-install').click();
+  await page.locator('.mod-progress-status').filter({ hasText: 'Downloading fixture mod' }).waitFor();
+  assert.equal(await page.locator('.mod-review progress').evaluate(element => Math.round(element.value)), 33);
+  assert.equal(await page.locator('.mod-browser .dialog-close').isDisabled(), true);
+  await page.locator('.mod-cancel').click();
+  await page.locator('.mod-failed-list li').waitFor();
+  assert.match(await page.locator('.mod-success').textContent(), /\(1\)/);
+  await page.locator('.mod-retry').click();
+  await page.locator('.mod-install').waitFor();
+  assert.deepEqual(await prepared(), [2, 2, 1], 'Retry reviews only what is missing');
+  assert.equal(await page.locator('.mod-review-list li').count(), 1);
+  await page.keyboard.press('Escape');
+  await gone(page, '.mod-browser');
+  assert.equal(await inert(page, '.instance-page'), false);
+  await focused(page, '.editor-download-mods');
+});
+
+check('a pack is linked, updated from its page and offered before a launch', { query: 'count=1' }, async page => {
+  const confirmation = page.locator('.pack-version-confirmation'), decisions = async () => (await calls(page, 'confirmInstancePackUpdate')).map(call => call[1]);
+  await open(page, 'fixture-0', 'versions');
+  await page.locator('#pack-link-query').fill('Imported pack');
+  await page.keyboard.press('Tab');
+  await focused(page, '.pack-link-search');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), 'solid');
+  await page.keyboard.press('Enter');
+  await page.locator('.pack-link-results button').first().click();
+  assert.equal(await page.locator('.pack-link-confirm').isDisabled(), true);
+  await pick(page, 'pack-link-release', 'release-123');
+  await page.evaluate(() => { window.__nativeTest.failPackLink = true; });
+  await page.locator('.pack-link-confirm').click();
+  await page.getByText('Wrong installed release fixture', { exact: true }).waitFor();
+  await page.evaluate(() => { window.__nativeTest.failPackLink = false; });
+  await page.locator('.pack-link-confirm').click();
+  await page.getByText('Linked pack fixture', { exact: true }).waitFor();
+  assert.deepEqual(await last(page, 'linkInstancePack'), ['linkInstancePack', 'fixture-0', 'curseforge', 'curseforge-0', 'release-123']);
+  assert.equal(await page.locator('.pack-link-section').count(), 0);
+  await page.locator('.pack-change').click();
+  await confirmation.waitFor();
+  assert.deepEqual(await last(page, 'updateInstancePack'), ['updateInstancePack', 'fixture-0', 'release-456']);
+  assert.match(await confirmation.textContent(), /Create a backup/);
+  await focused(page, '.pack-cancel');
+  assert.equal(await inert(page, '.instance-page'), true);
+  await page.keyboard.press('Escape');
+  await gone(page, '.pack-version-confirmation');
+  assert.deepEqual(await decisions(), [false]);
+  await page.locator('.pack-change').click();
+  await page.locator('.pack-confirm').click();
+  await gone(page, '.pack-version-confirmation');
+  assert.equal(await page.evaluate(() => window.__nativeTest.editor.pack.versionId), 'release-456');
+  await page.evaluate(() => { window.__nativeTest.editor.pack.versionId = 'release-123'; });
+  await page.locator('#play').click();
+  await page.locator('.pack-update').click();
+  await confirmation.waitFor();
+  await gone(page, '.pack-update-dialog');
+  await confirmation.locator('.dialog-close').click();
+  await gone(page, '.pack-version-confirmation');
+  assert.equal(await inert(page, '.rail'), false);
+  await focused(page, '#play');
+  assert.deepEqual(await calls(page, 'launch'), []);
+  assert.deepEqual(await decisions(), [false, true, false]);
+});
+
+check('the pack link search pages, resets and switches providers', { query: 'count=1', width: 1024, height: 640 }, async page => {
+  await open(page, 'fixture-0', 'versions');
+  await pick(page, 'pack-link-provider', 'modrinth');
+  await page.locator('.pack-link-search').click();
+  await page.locator('.pack-link-more').click();
+  assert.deepEqual(await last(page, 'searchPacks'), ['searchPacks', 'modrinth', '', 25]);
+  await page.locator('#pack-link-query').fill('Exact imported pack');
+  assert.equal(await page.locator('.pack-link-results').count(), 0);
+  await page.locator('#pack-link-query').press('Enter');
+  assert.deepEqual(await last(page, 'searchPacks'), ['searchPacks', 'modrinth', 'Exact imported pack', 0]);
+  await page.locator('.pack-link-results button').first().click();
+  assert.equal(await page.locator('#pack-link-release').getAttribute('value'), '');
+});
+
+// Launching
+
+check('the GPU question hides names, survives a failed save and launches once', { query: 'count=2&gpuPrompt=1&gpuDiscovery=1' }, async page => {
+  await open(page);
+  const names = () => page.locator('.gpu-devices li').first().textContent();
+  const relevant = async () => (await calls(page)).filter(call => ['launch', 'setGpuPreference'].includes(call[0]));
+  await page.locator('#play').click();
+  await page.locator('.gpu-launch-dialog #gpu-preference').waitFor();
+  assert.equal(await names(), 'NVIDIA GeForce -----');
+  assert.doesNotMatch(await page.locator('#gpu-preference').textContent(), /3070/);
+  await focused(page, '.gpu-launch-dialog .dialog-close');
+  await page.keyboard.press('Shift+Tab');
+  await focused(page, '.gpu-launch-dialog .button-primary');
+  await pick(page, 'gpu-preference', 'highPerformance');
+  assert.deepEqual(await relevant(), []);
+  await page.keyboard.press('Escape');
+  await gone(page, '.gpu-launch-dialog');
+  await focused(page, '#play');
+  await page.locator('#play').click();
+  await page.locator('.gpu-launch-dialog #gpu-preference[value=automatic]').waitFor();
+  await page.locator('.gpu-launch-dialog .hardware-visibility').click();
+  assert.equal(await names(), 'NVIDIA GeForce RTX 3070 Ti');
+  await page.locator('#gpu-preference').click();
+  assert.match(await page.locator('#gpu-preference-listbox').textContent(), /3070/);
+  await page.keyboard.press('Escape');
+  await page.locator('.gpu-launch-dialog').waitFor();
+  await pick(page, 'gpu-preference', 'highPerformance');
+  await page.evaluate(() => { window.__nativeTest.state.failGpuSave = true; });
+  await page.locator('.gpu-launch-dialog .button-primary').click();
+  await page.locator('.gpu-launch-error').waitFor();
+  assert.deepEqual(await relevant(), []);
+  await page.evaluate(() => { window.__nativeTest.state.failGpuSave = false; });
+  await page.locator('.gpu-launch-dialog .button-primary').click();
+  await gone(page, '.gpu-launch-dialog');
+  await page.waitForFunction(() => window.__nativeTest.calls.some(call => call[0] === 'launch'));
+  assert.deepEqual(await relevant(), [['setGpuPreference', 'highPerformance'], ['launch', 'fixture-0']]);
+});
+
+check('a failed launch explains itself and can be retried or dismissed', { query: 'count=2' }, async page => {
+  await page.evaluate(() => { const { host } = window.__nativeTest; window.__launch = host.launchInstance; host.launchInstance = (_, reply) => reply({ ok: false, error: 'Fixture launch failed' }); });
+  await open(page);
+  const notice = page.locator('.operation-error');
+  await page.locator('#play').click();
+  await notice.waitFor();
+  assert.match(await notice.locator('pre').textContent(), /Fixture launch failed/);
+  await notice.locator('.dismiss-error').click();
+  await gone(page, '.operation-error');
+  await page.locator('#play').click();
+  await page.evaluate(() => { window.__nativeTest.host.launchInstance = window.__launch; });
+  await notice.locator('.retry-error').click();
+  await gone(page, '.operation-error');
+  assert.deepEqual(await last(page, 'launch'), ['launch', 'fixture-0']);
+});
+
+check('a running deletion is announced and blocks other work', { query: 'count=3&deleting' }, async page => {
+  assert.equal(await page.locator('.deletion-status p').textContent(), 'Deleting fixture instance');
+  assert.equal(await page.locator('.library-create').isDisabled(), true);
+  await open(page, 'fixture-1');
+  assert.equal(await page.locator('#play').isDisabled(), true);
+  await change(page, ({ state }) => { state.deletion.active = false; });
+  await gone(page, '.deletion-status');
+  assert.equal(await page.locator('#play').isEnabled(), true);
+});
+
+// Creating and discovering
+
+check('an instance is created, or imported from an archive', { query: 'count=2' }, async page => {
+  await page.locator('.library-create').click();
+  await page.locator('.version-choice').first().waitFor();
+  await page.locator('.create-submit').click();
+  const [name, payload] = await last(page);
+  assert.equal(name, 'createQuick');
+  assert.equal(JSON.parse(payload).version, '1.21.1');
+  await gone(page, '.create-dialog');
+  await page.locator('.library-import').click();
+  await page.locator('.browse-archive').click();
+  await page.waitForFunction(() => document.querySelector('#import-url').value.startsWith('file:'));
+  await page.locator('.create-submit').click();
+  const [action, archive] = await last(page);
+  assert.equal(action, 'importArchive');
+  assert.equal(JSON.parse(archive).url, 'file:///C:/test/fixture.mrpack');
+  await page.locator('.library-create').click();
+  await page.locator('.create-dialog').waitFor();
+  await page.keyboard.press('Escape');
+  await gone(page, '.create-dialog');
+  await focused(page, '.library-create');
+});
+
+check('instances of other launchers are found, chosen and imported', { query: 'count=2' }, async page => {
+  await page.locator('.library-create').click();
+  await page.locator('.create-dialog [data-tab=local]').click();
+  await page.locator('.local-instance').first().waitFor();
+  assert.deepEqual(await last(page), ['localInstances', 'auto', false]);
+  await page.locator('#local-source').focus();
+  await page.keyboard.press('Tab');
+  await focused(page, '#browse-local-folder');
+  await page.evaluate(() => { window.__nativeTest.failLocalScan = true; });
+  await page.keyboard.press('Enter');
+  await page.locator('.create-error').filter({ hasText: 'Local scan failure fixture' }).waitFor();
+  assert.deepEqual(await last(page), ['localInstances', 'auto', true]);
+  await page.evaluate(() => { window.__nativeTest.failLocalScan = false; });
+  await page.locator('.create-error button').click();
+  await gone(page, '.create-error');
+  for (const source of ['curseforge', 'atlauncher', 'prism', 'multimc', 'ftb', 'custom']) {
+    await pick(page, 'local-source', source);
+    assert.match(await page.locator('#local-folder-help').textContent(), /instance|folder/i);
+    await page.locator('#browse-local-folder').click();
+    await page.locator('.local-instance').first().click();
+    assert.equal(await page.locator('.local-instance').nth(1).isDisabled(), true, 'A broken instance cannot be chosen');
+    await page.evaluate(() => { window.__nativeTest.cancelLocalBrowse = true; });
+    await page.locator('#browse-local-folder').click();
+    assert.equal(await page.locator('.create-submit').isEnabled(), true, 'Canceling keeps the choice');
+    await page.evaluate(() => { window.__nativeTest.cancelLocalBrowse = false; });
+  }
+  await page.locator('#new-inst-name').fill('Migrated fixture');
+  await page.locator('#new-inst-group').fill('Imported');
+  await page.locator('.create-submit').click();
+  const [action, payload] = await last(page);
+  assert.equal(action, 'importLocal');
+  assert.deepEqual(JSON.parse(payload), { id: 'local-fixture', name: 'Migrated fixture', group: 'Imported' });
+  await page.locator('.library-create').click();
+  await page.locator('.create-dialog [data-tab=local]').click();
+  await page.locator('.link-workspace').click();
+  assert.equal((await last(page))[0], 'linkManagerWorkspace');
+});
+
+check('packs are found, paged and installed from every source', { query: 'count=2' }, async page => {
+  await go(page, 'discover');
+  const card = page.locator('.modpack-card');
+  for (const provider of ['curseforge', 'modrinth', 'atlauncher', 'ftb', 'ftb-legacy', 'ftb-app', 'technic']) {
+    await page.locator(`.discover-providers [data-tab="${provider}"]`).click();
+    await card.filter({ hasText: `${provider} API fixture 0` }).click();
+    await page.locator('#pack-version[value=release-123]').waitFor();
+  }
+  await page.locator('.catalog-more').click();
+  await card.nth(1).waitFor();
+  await page.locator('#pack-name').fill('My pack');
+  await page.locator('.pack-install').click();
+  const [action, payload] = await last(page);
+  assert.equal(action, 'installPack');
+  const install = JSON.parse(payload);
+  assert.deepEqual([install.provider, install.versionId, install.name], ['technic', 'release-123', 'My pack']);
+  await page.locator('.discover-providers [data-tab=modrinth]').click();
+  await page.locator('#pack-search').fill('fail');
+  await page.locator('.catalog-status').filter({ hasText: 'Test provider unavailable' }).waitFor();
+  assert.equal(await card.count(), 0);
+  await page.locator('#pack-search').fill('empty');
+  await page.locator('.catalog-status').filter({ hasText: 'empty' }).waitFor();
+  await page.locator('#pack-search').fill('slow');
+  await page.waitForFunction(() => window.__nativeTest.calls.some(call => call[2] === 'slow'));
+  await page.locator('.discover-providers [data-tab=curseforge]').click();
+  await page.waitForTimeout(1200);
+  assert.match((await card.allTextContents()).join(), /^curseforge API fixture 0/, 'A late answer does not replace the current source');
+});
+
+// Settings, accounts, updates and skins
+
+check('global Java and memory settings are saved without moving the page', { query: 'count=2', height: 750 }, async page => {
+  await settings(page, 'java');
+  await page.locator('.java-options').waitFor();
+  assert.equal(await page.locator('#global-jvm-args').isDisabled(), true);
+  await page.locator('#global-jvm-preset').click();
+  const menu = page.locator('#global-jvm-preset-listbox');
+  assert.equal(await menu.locator('[role=option]').count(), 4);
+  assert.equal(await menu.locator('[aria-selected=true]').getAttribute('data-value'), 'balanced');
+  const box = await menu.boundingBox();
+  assert.ok(box.y >= 0 && box.y + box.height <= 750, 'The menu fits the window');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__nativeTest.state.launcherSettings.jvmPreset === 'performance');
+  await page.locator('#global-jvm-preset').click();
+  await page.keyboard.press('Escape');
+  await focused(page, '#global-jvm-preset');
+  await pageIs(page, 'settings');
+  await pick(page, 'global-jvm-preset', 'custom');
+  await page.locator('#global-jvm-args').fill('-Dawake.global=true');
+  await page.locator('#global-jvm-args').press('Tab');
+  await page.waitForFunction(() => window.__nativeTest.state.launcherSettings.jvmArgs === '-Dawake.global=true');
+  await page.evaluate(() => {
+    const { host } = window.__nativeTest, select = host.setJavaProfile.bind(host);
+    host.setJavaProfile = (id, profile, reply) => select(id, profile, result => setTimeout(() => reply(result), 120));
+  });
+  for (const profile of ['minecraft', 'graalvm', 'zulu']) {
+    const moved = await page.evaluate(profile => new Promise(done => {
+      const boxes = () => ['.java-options', '.java-descriptions', '#global-jvm-args'].map(selector => { const { y, height } = document.querySelector(selector).getBoundingClientRect(); return `${y}/${height}`; }).join();
+      const seen = new Set(), start = performance.now();
+      const sample = () => { seen.add(boxes()); if (performance.now() - start < 250) requestAnimationFrame(sample); else done(seen.size); };
+      sample();
+      document.querySelector(`[data-java-profile="${profile}"]`).click();
+    }), profile);
+    assert.equal(moved, 1, `Choosing ${profile} moves the page`);
+  }
+  assert.deepEqual(await last(page), ['setJavaProfile', '', 'zulu']);
+  await settings(page, 'memory');
+  const risk = name => page.locator(`.ram-preset.${name}`).count();
+  assert.deepEqual([await risk('safe'), await risk('caution'), await risk('danger')], [8, 6, 2]);
+  await page.locator('.ram-preset').last().click();
+  assert.equal(await page.evaluate(() => window.__nativeTest.state.launcherSettings.maxMem), 32768);
+  assert.match(await page.locator('.installed-ram').textContent(), /----- GB/);
+  await page.locator('.ram-installed .hardware-visibility').click();
+  assert.match(await page.locator('.installed-ram').textContent(), /32 GB/);
+  await change(page, ({ state }) => { state.totalMemoryMb = 16384; });
+  assert.equal(await page.locator('.ram-preset:disabled').count(), 8);
+  await page.locator('#max-memory').fill('12288');
+  await page.locator('#max-memory').press('Tab');
+  assert.deepEqual(await last(page), ['preference', 'maxMem', 12288]);
+});
+
+check('every settings page works and reads the hardware once', { query: 'count=2' }, async page => {
+  await settings(page, 'graphics');
+  await page.locator('#gpu-preference').waitFor();
+  assert.equal(await page.locator('.gpu-devices li').count(), 2);
+  assert.equal(await page.locator('.gpu-devices li').first().textContent(), 'NVIDIA GeForce -----');
+  await pick(page, 'gpu-preference', 'highPerformance');
+  await page.waitForFunction(() => window.__nativeTest.state.gpuMode === 'highPerformance');
+  await settings(page, 'java');
+  await page.locator('.java-options').waitFor();
+  const reads = async () => (await calls(page)).filter(call => ['gpuSettings', 'javaSettings'].includes(call[0])).length;
+  const before = await reads();
+  const tabs = await page.locator('.settings-tab-btn').evaluateAll(items => items.map(item => item.dataset.tab));
+  assert.deepEqual(tabs, ['general', 'appearance', 'java', 'memory', 'graphics', 'window', 'updates', 'folders']);
+  for (const tab of [...tabs, ...tabs]) await page.locator(`.settings-tab-btn[data-tab=${tab}]`).click();
+  assert.equal(await reads(), before);
+  for (const action of ['logs', 'clearMetadata']) {
+    await page.locator(`.settings-content [data-action=${action}]`).click();
+    assert.equal((await last(page))[0], action);
+  }
+  for (const button of await page.locator('.folder-button').all()) {
+    const action = await button.getAttribute('data-action');
+    await button.click();
+    assert.equal((await last(page))[0], action);
+  }
+  for (const [tab, id, key] of [['general', 'close-on-launch', 'closeOnLaunch'], ['appearance', 'compact-view', 'compact'], ['appearance', 'reduce-motion', 'reducedMotion'], ['window', 'maximize-game', 'maximizeGame']]) {
+    await settings(page, tab);
+    await page.locator(`#${id}`).click();
+    assert.deepEqual(await last(page), ['preference', key, true]);
+  }
+  assert.equal(await page.locator('.launcher.reduced-motion').count(), 1);
+  await settings(page, 'updates');
+  await page.locator('.report-bug').click();
+  assert.equal((await last(page))[0], 'reportBug');
+  assert.deepEqual(await page.locator('.update-versions dd').allTextContents(), ['4.0.0', '4.1.0']);
+  await page.locator('.update-check').click();
+  assert.equal((await last(page, 'checkForUpdates'))[0], 'checkForUpdates');
+  await page.locator('.update-heading').filter({ hasText: catalogs.en.updateCurrent }).waitFor();
+  assert.equal(await page.locator('.update-dialog').count(), 0, 'The update page needs no dialog on top');
+  await settings(page, 'general');
+  for (const code of ['zh-CN', 'zh-TW', 'th', 'en']) {
+    await pick(page, 'settings-lang', code);
+    await page.waitForFunction(code => document.documentElement.lang === code, code);
+    assert.equal(await page.locator('.settings-page h1').textContent(), catalogs[code].settings);
+  }
+});
+
+check('accounts open on request and lead to their skins', { query: 'count=2' }, async page => {
+  await page.evaluate(() => window.__nativeTest.host.accountsRequested.emit());
+  await page.locator('.accounts-empty').waitFor();
+  await focused(page, '.add-microsoft');
+  await page.locator('.add-microsoft').click();
+  assert.equal((await last(page))[0], 'addMicrosoft');
+  await page.locator('.add-offline').click();
+  await focused(page, '.offline-name');
+  await page.keyboard.type('Offline_1');
+  await page.keyboard.press('Enter');
+  assert.equal((await last(page))[0], 'addOffline');
+  await change(page, ({ state }) => { state.accounts = [{ id: 'a', name: 'Fixture', active: true, valid: true, type: 'microsoft' }, { id: 'b', name: 'Second', active: false, valid: true, type: 'offline' }]; });
+  await page.locator('.account-use').click();
+  assert.deepEqual(await last(page), ['setDefaultAccount', 'b']);
+  await page.locator('.account-remove').nth(1).click();
+  assert.equal((await calls(page, 'removeAccount')).length, 0, 'Removing asks first');
+  await page.locator('.account-remove-confirm').click();
+  assert.deepEqual(await last(page), ['removeAccount', 'b']);
+  await page.keyboard.press('Escape');
+  await gone(page, '.accounts-dialog');
+  assert.match(await page.locator('.account-button').textContent(), /Fixture/);
+});
+
+check('the update dialog appears once, shows notes as text and traps the focus', { query: 'count=2&updates&updateStatus=available' }, async page => {
+  const dialog = page.locator('.update-dialog');
+  await dialog.waitFor();
+  assert.equal(await inert(page, '.instance-select'), true);
+  assert.match(await page.locator('.update-notes p').textContent(), /<script>/);
+  assert.equal(await page.evaluate(() => window.__unsafeNotes), undefined);
+  await page.waitForFunction(() => window.__nativeTest.calls.some(call => call[0] === 'acknowledgeUpdateNotification'));
+  await page.locator('.update-automatic input').uncheck();
+  assert.equal(await page.evaluate(() => window.__nativeTest.state.updates.automatic), false);
+  await page.locator('.update-download').click();
+  assert.deepEqual(await last(page), ['openUpdateDownload', 'setup']);
+  await dialog.locator('.dialog-close').focus();
+  await page.keyboard.press('Shift+Tab');
+  await focused(page, '.update-download');
+  await page.keyboard.press('Tab');
+  await focused(page, '.dialog-close');
+  await page.setViewportSize({ width: 960, height: 540 });
+  const box = await dialog.boundingBox();
+  assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= 960 && box.y + box.height <= 540);
+  await page.keyboard.press('Escape');
+  await gone(page, '.update-dialog');
+  await page.locator('.update-shortcut').click();
+  await dialog.waitFor();
+});
+
+for (const status of ['checking', 'upToDate', 'error', 'downloading', 'installing']) {
+  check(`update state ${status}`, { query: `count=2&updates&updateStatus=${status}`, reducedMotion: 'reduce' }, async page => {
+    await page.locator('.update-dialog').waitFor();
+    const button = page.locator('.update-dialog .update-check');
+    assert.equal(await button.isDisabled(), ['checking', 'downloading', 'installing'].includes(status));
+    if (status === 'downloading') assert.equal(await page.locator('.update-progress progress').getAttribute('value'), '43');
+    if (status === 'error') { await button.click(); assert.equal((await calls(page, 'checkForUpdates')).length, 1); }
+  });
+}
+check('a portable copy downloads the portable release', { query: 'count=2&updates&updateStatus=available&portable' }, async page => {
+  await page.locator('.update-download').click();
+  assert.deepEqual(await last(page), ['openUpdateDownload', 'portable']);
+});
+
+/** A CSS background keeps its awake: address, which a normal browser cannot load. */
+const noAwakeScheme = /ERR_UNKNOWN_URL_SCHEME/;
+function installSkins() {
+  const { host, state } = window.__nativeTest;
+  const entry = { id: 'current/skin-fixture', name: 'Saved skin', variant: 'SLIM', textureHash: 'a'.repeat(64), textureUrl: 'awake://ui/images/skin-1.png', previewUrl: '' };
+  const minecraftDefault = { ...entry, id: 'default/steve/CLASSIC', name: 'Steve', variant: 'CLASSIC', textureHash: 'b'.repeat(64) };
+  const skin = { ok: true, accountId: 'skin-fixture', editable: true, current: entry, minecraftDefault, defaults: [minecraftDefault], saved: [], capes: [{ id: 'pan', name: 'Pan', textureUrl: entry.textureUrl }], capeId: 'pan' };
+  window.__skinCalls = [];
+  host.skinState = (_, reply) => reply(structuredClone(skin));
+  host.skinCommand = (request, _, command, payload, reply) => {
+    window.__skinCalls.push(command);
+    if (command === 'saveLocal') skin.saved.push({ ...skin.current, id: 'local/fixture', name: payload.name, variant: payload.variant });
+    else if (command === 'reset') { skin.current = { ...minecraftDefault, id: entry.id, name: 'Saved Minecraft default' }; skin.capeId = payload.capeId; skin.capes[0].textureUrl = ''; }
+    else if (command === 'capes') skin.capes[0].textureUrl = entry.textureUrl;
+    reply({ ok: true });
+    host.catalogFinished.emit(request, structuredClone(skin));
+  };
+  state.accounts = [{ id: 'skin-fixture', name: 'Fixture', active: true, valid: true, type: 'microsoft' }];
+  state.accountName = 'Fixture';
+  host.stateChanged.emit(structuredClone(state));
+}
+check('a skin is previewed, saved, applied and reset', { query: 'count=2', expected: noAwakeScheme }, async page => {
+  await page.evaluate(installSkins);
+  await go(page, 'skins');
   await page.waitForFunction(() => document.querySelector('.skin-canvas')?.dataset.layers);
+  const apply = page.locator('.skin-apply'), name = page.locator('.skin-selected-name'), sent = () => page.evaluate(() => window.__skinCalls.splice(0));
   assert.equal(await page.locator('[data-skin-part]').count(), 7);
   for (const part of ['cape', 'body-overlay', 'left-arm-overlay', 'right-arm-overlay', 'left-leg-overlay', 'right-leg-overlay', 'head-overlay']) {
     const control = page.locator(`[data-skin-part="${part}"]`);
-    assert.equal(await control.getAttribute('aria-pressed'), 'true');
     await control.click();
+    assert.equal(await control.getAttribute('aria-pressed'), 'false');
     await page.waitForFunction(part => JSON.parse(document.querySelector('.skin-canvas').dataset.layers)[part] === false, part);
-    assert.deepEqual(await page.evaluate(() => window.__nativeTest.skinCalls), []);
-    assert.equal(await page.locator('.skins-dialog .btn-primary').isDisabled(), true);
     await control.click();
   }
-  const stageBounds = await page.locator('.skin-stage').boundingBox(), optionsBounds = await page.locator('.skin-layer-options').boundingBox();
-  assert.ok(stageBounds && optionsBounds && optionsBounds.x >= stageBounds.x + stageBounds.width);
-  await page.screenshot({path:resolve(output, 'skin-parts.png')});
-  await page.getByRole('button',{name:'Classic',exact:true}).click();
-  await page.locator('.skin-local-save input').fill('My local skin');
-  await page.getByRole('button',{name:'Save locally',exact:true}).click();
-  await page.getByText('Saved to your local library.',{exact:true}).waitFor();
-  assert.equal(await page.locator('.skin-library-grid .skin-thumbnail-canvas').count(), 1);
-  assert.equal(await page.locator('canvas.skin-thumbnail-canvas').count(), 0);
-  await page.waitForFunction(() => [...document.querySelectorAll('img.skin-thumbnail-canvas')].every(image => image.complete && image.naturalWidth > 0));
-  const thumbnails = await page.locator('img.skin-thumbnail-canvas').evaluateAll(images => images.map(image => image.src));
-  await page.evaluate(async () => {
-    const scroller = document.querySelector('.skin-tools');
-    for (let step = 0; step < 30; step++) {
-      scroller.scrollTop = step % 2 ? 0 : scroller.scrollHeight;
-      await new Promise(requestAnimationFrame);
-    }
-  });
-  await page.mouse.wheel(0, 1800);
-  await page.mouse.wheel(0, -1800);
-  assert.equal(await page.locator('.skins-dialog').isVisible(), true);
-  assert.deepEqual(await page.locator('img.skin-thumbnail-canvas').evaluateAll(images => images.map(image => image.src)), thumbnails);
-  assert.equal(await page.locator('.skin-selected-name').textContent(), 'Saved skin');
+  assert.deepEqual(await sent(), [], 'Hiding a part is only a preview');
+  assert.equal(await apply.isDisabled(), true);
+  await page.locator('.skin-model-options button').first().click();
   assert.equal(await page.locator('.skin-canvas').getAttribute('data-variant'), 'CLASSIC');
-  assert.equal(await page.locator('.skins-dialog .btn-primary').isEnabled(), true);
-  assert.deepEqual(await page.evaluate(() => window.__nativeTest.skinCalls.map(call => call[0])), ['saveLocal']);
-  await page.locator('.skin-library-grid button').click();
-  assert.equal(await page.locator('.skin-selected-name').textContent(), 'My local skin');
+  assert.equal(await apply.isEnabled(), true);
+  await page.locator('.skin-local-save input').fill('My local skin');
+  await page.locator('.skin-local-save button').click();
+  await page.locator('.skin-library-grid button').filter({ hasText: 'My local skin' }).click();
+  assert.deepEqual(await sent(), ['saveLocal']);
+  assert.equal(await name.textContent(), 'My local skin');
+  await page.waitForFunction(() => [...document.querySelectorAll('.skin-thumbnail-canvas')].every(image => image.complete && image.naturalWidth > 0));
   await page.locator('.skin-reset-current').click();
-  await page.evaluate(() => window.__nativeTest.skinCalls.length = 0);
+  assert.equal(await name.textContent(), 'Saved skin');
+  assert.equal(await apply.isDisabled(), true);
+  await page.locator('.skin-reset-minecraft').click();
+  assert.deepEqual(await sent(), [], 'The default skin waits for Apply');
+  await apply.click();
+  await page.locator('.skin-feedback').filter({ hasText: catalogs.en.skinSaved }).waitFor();
+  assert.deepEqual(await sent(), ['reset', 'capes']);
+  assert.match(await page.locator('.skin-cape-image').evaluate(element => element.style.backgroundImage), /awake:\/\/ui\/images\//);
+  await page.locator('.skin-cape-choice').first().click();
+  assert.equal(await apply.isEnabled(), true);
+  await page.locator('.skin-reset-current').click();
+  assert.equal(await name.textContent(), 'Saved Minecraft default');
+  assert.equal(await page.locator('.skin-cape-choice').nth(1).getAttribute('aria-pressed'), 'true');
+  assert.equal(await apply.isDisabled(), true);
+});
 
-  await page.locator('.skin-reset-minecraft').click();
-  assert.deepEqual(await page.evaluate(() => window.__nativeTest.skinCalls), []);
-  assert.equal(await page.locator('.skins-dialog .btn-primary').isEnabled(), true);
-  await page.locator('.skin-reset-current').click();
-  assert.equal(await page.locator('.skin-selected-name').textContent(), 'Saved skin');
-  assert.equal(await page.locator('.skins-dialog .btn-primary').isDisabled(), true);
-  await page.locator('.skin-reset-minecraft').click();
-  await page.locator('.skins-dialog .btn-primary').click();
-  await page.getByText('Your Minecraft skin has been updated.').waitFor();
-  assert.deepEqual(await page.evaluate(() => window.__nativeTest.skinCalls.map(call => call[0])), ['reset','capes']);
-  assert.equal(await page.locator('.skin-cape-image').evaluate(el => el.style.backgroundImage.includes('awake://ui/images/')), true);
-  await page.getByRole('button',{name:'Slim',exact:true}).click();
-  await page.getByRole('button',{name:'No cape',exact:true}).click();
-  await page.locator('.skin-reset-current').click();
-  assert.equal(await page.locator('.skin-selected-name').textContent(), 'Saved Minecraft default');
-  assert.equal(await page.getByRole('button',{name:'Pan',exact:true}).getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.locator('.skins-dialog .btn-primary').isDisabled(), true);
-  await page.keyboard.press('Escape');
-  await page.goto(`${origin}/?disconnected=1`); await page.locator('.connection-error').waitFor();
-  assert.equal(await page.locator('.instance-select').count(),0); await page.close();
-  assert.deepEqual(errors, []); assert.deepEqual(requests, []);
-  console.log('Browser checks passed: mod search, versions, cross-provider queue, dependency review, progress/cancel with retained completion and fresh retry review in four locales; wide/narrow layout and modal focus/inert; existing skin, editor, settings, context, provider, import and disconnected flows.');
-} finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
+check('without the native side the page says so', { query: 'disconnected', status: 'error' }, async page => {
+  await page.locator('.connection-error').waitFor();
+  assert.equal(await page.locator('.instance-select').count(), 0);
+});
+
+// Look, layout and motion
+
+const varied = [
+  instance('long', { name: 'Cogwork & Copper: The Complete Industrial Revolution (Community Edition)', group: 'Tech', coverUrl: coverUrl(11), lastLaunch: Date.now() - 3600_000, totalTimePlayed: 19010 * 60, pinned: true }),
+  instance('thai', { name: 'เซิร์ฟเวอร์หมู่บ้านริมน้ำของปู่กับผู้ใหญ่ที่อยู่ใกล้ๆ', group: 'เล่นกับเพื่อน', coverUrl: coverUrl(17), lastLaunch: Date.now() - 90 * 3600_000, totalTimePlayed: 27600, customCover: true }),
+  instance('running', { name: 'Skyward Foundry', group: 'Tech', loader: 'NeoForge', coverUrl: coverUrl(0), running: true, lastLaunch: Date.now() - 7200_000, totalTimePlayed: 5000 }),
+  instance('broken', { name: 'Emberfall Nether Expedition', group: 'Adventure with a rather long group name', broken: true, canLaunch: false, coverUrl: coverUrl(5) }),
+  ...Array.from({ length: 8 }, (_, i) => instance(`plain-${i}`, { name: `Tidal Reach ${i}`, group: i % 2 ? 'Survival' : '', coverUrl: coverUrl(i + 20), lastLaunch: Date.now() - i * 1e9 })),
+];
+for (const [locale, code] of locales) {
+  check(`nothing is cut off or untranslated in ${code}`, { query: `locale=${locale}`, reducedMotion: 'reduce', expected: noAwakeScheme, init: { __state: { instances: varied, selectedId: 'long', accounts: [{ id: 'skin-fixture', name: 'Mossbeard', active: true, valid: true, type: 'microsoft' }], accountName: 'Mossbeard', gameWidth: 1280 } } }, async page => {
+    await page.evaluate(() => document.fonts.ready);
+    const words = [code === 'en' ? [] : Object.entries(catalogs.en).filter(([key, value]) => /[A-Za-z]{3}/.test(value) && catalogs[code][key] !== value).map(([, value]) => value), Object.values(catalogs[code])];
+    const found = new Map();
+    const look = async view => {
+      for (const [width, height] of [[960, 600], [960, 540], [1320, 780], [2560, 1400]]) {
+        await page.setViewportSize({ width, height });
+        for (const problem of await page.evaluate(layoutProblems, words)) if (!found.has(problem)) found.set(problem, `${view} at ${width}x${height}`);
+      }
+      await page.setViewportSize({ width: 1320, height: 780 });
+    };
+    await look('library');
+    await page.locator('#view-list').click();
+    await look('list');
+    await page.locator('.instance-select').nth(1).click({ button: 'right' });
+    await look('menu');
+    await page.keyboard.press('Escape');
+    await page.locator('#view-grid').click();
+    await page.locator('#instance-search').fill('zzz');
+    await look('no results');
+    await page.locator('.clear-filters').click();
+    for (const tab of ['custom', 'import', 'local']) {
+      if (tab === 'custom') await page.locator('.library-create').click();
+      await page.locator(`.create-dialog [data-tab=${tab}]`).click();
+      await look(`create ${tab}`);
+    }
+    await page.keyboard.press('Escape');
+    await open(page, 'long');
+    for (const section of await page.locator('.editor-tab').evaluateAll(items => items.map(item => item.dataset.section))) {
+      await show(page, section);
+      if (section === 'java') await page.locator('.java-options').waitFor();
+      if (section === 'notes') await page.locator('#editor-notes').fill('Unsaved');
+      await look(`instance ${section}`);
+      if (section === 'notes') await page.locator('.editor-revert').click();
+    }
+    await show(page, 'mods');
+    await page.locator('.editor-download-mods').click();
+    await page.locator('.mod-result:not(:disabled)').first().click();
+    await page.locator('.mod-add-button:not(:disabled)').click();
+    await look('mod browser');
+    await page.keyboard.press('Escape');
+    await page.evaluate(installSkins);
+    for (const place of ['discover', 'skins', 'settings']) {
+      await go(page, place);
+      if (place === 'discover') { await page.locator('.modpack-card').first().click(); await page.locator('#pack-version').waitFor(); }
+      if (place === 'skins') await page.waitForFunction(() => document.querySelector('.skin-canvas')?.dataset.layers);
+      await look(place);
+    }
+    for (const tab of ['appearance', 'java', 'memory', 'graphics', 'window', 'updates', 'folders']) {
+      await page.locator(`.settings-tab-btn[data-tab=${tab}]`).click();
+      if (tab === 'java') await page.locator('.settings-content .java-options').waitFor();
+      if (tab === 'graphics') await page.locator('#gpu-preference').waitFor();
+      await look(`settings ${tab}`);
+    }
+    await page.locator('.account-button').click();
+    await look('accounts');
+    assert.equal([...found].map(([problem, view]) => `${view}: ${problem}`).join('\n'), '');
+  });
+}
+
+check('text uses the bundled font with real weights', { query: 'count=2&locale=th' }, async page => {
+  await open(page);
+  await page.evaluate(() => document.fonts.ready);
+  const session = await page.context().newCDPSession(page);
+  await session.send('DOM.enable');
+  await session.send('CSS.enable');
+  const { root } = await session.send('DOM.getDocument');
+  for (const [selector, font] of [['.editor-header h2', 'K2D-SemiBold'], ['.facts dd', 'K2D-Regular']]) {
+    const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+    const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId });
+    assert.ok(fonts.some(item => item.isCustomFont && item.postScriptName === font), `${selector}: ${JSON.stringify(fonts)}`);
+  }
+});
+
+check('nothing moves or repaints while the page is idle', { query: 'count=20', expected: noAwakeScheme }, async page => {
+  await page.evaluate(installSkins);
+  await page.evaluate(() => { const request = window.requestAnimationFrame; window.__frames = 0; window.requestAnimationFrame = callback => { window.__frames++; return request.call(window, callback); }; });
+  for (const place of ['skins', 'settings', 'discover', 'library']) {
+    await go(page, place);
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { window.__frames = 0; });
+    await page.waitForTimeout(400);
+    assert.deepEqual(await page.evaluate(() => [window.__frames, document.getAnimations().filter(item => item.playState === 'running').length]), [0, 0], place);
+  }
+});
+
+check('reduced motion switches every transition and animation off', { query: 'count=4', reducedMotion: 'reduce' }, async page => {
+  await page.locator('.library-create').click();
+  await page.locator('.create-dialog').waitFor();
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('*')].filter(element => { const style = getComputedStyle(element); return [...style.animationDuration.split(', '), ...style.transitionDuration.split(', ')].some(value => parseFloat(value) > 0.01); }).map(element => element.className).slice(0, 5)), []);
+});
+
+const { browser, origin, close } = await start();
+const failures = [];
+async function perform({ name, run, query = '', width = 1320, height = 780, reducedMotion, init, status = 'ready', expected }) {
+  const context = await browser.newContext({ viewport: { width, height }, reducedMotion });
+  const page = await context.newPage(), problems = [];
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', error => problems.push(error.message));
+  page.on('console', message => { if (['error', 'warning'].includes(message.type()) && !expected?.test(message.text())) problems.push(message.text()); });
+  page.on('request', request => { if (!/^(data|blob|awake):/.test(request.url()) && !request.url().startsWith(origin)) problems.push(`Request to ${request.url()}`); });
+  if (init) await page.addInitScript(data => Object.assign(window, data), init);
+  const start = performance.now();
+  try {
+    await page.goto(`${origin}/?${query}`);
+    await page.locator(`.launcher[data-status=${status}]`).waitFor();
+    await run(page);
+    assert.deepEqual(problems, []);
+    console.log(`ok ${name} (${Math.round(performance.now() - start)} ms)`);
+  } catch (error) {
+    failures.push(name);
+    console.error(`FAILED ${name}\n${error.stack}\n${problems.join('\n')}`);
+  }
+  await context.close();
+}
+const started = performance.now();
+for (const item of checks.filter(item => item.alone)) await perform(item);
+const queue = checks.filter(item => !item.alone);
+await Promise.all(Array.from({ length: 6 }, async () => { for (let item; (item = queue.shift());) await perform(item); }));
+await close();
+console.log(`${checks.length - failures.length} of ${checks.length} browser checks passed in ${Math.round((performance.now() - started) / 1000)} s`);
+if (failures.length) process.exitCode = 1;

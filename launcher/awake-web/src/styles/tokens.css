@@ -1,202 +1,53 @@
-@font-face {
-  font-family: 'K2D';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('../assets/fonts/K2D-Regular.ttf') format('truetype');
-}
-@font-face {
-  font-family: 'K2D';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url('../assets/fonts/K2D-Medium.ttf') format('truetype');
-}
-@font-face {
-  font-family: 'K2D';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('../assets/fonts/K2D-SemiBold.ttf') format('truetype');
-}
-@font-face {
-  font-family: 'K2D';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('../assets/fonts/K2D-Bold.ttf') format('truetype');
-}
+@font-face { font-family: 'K2D'; font-weight: 400; font-display: swap; src: url('../assets/fonts/K2D-Regular.ttf') format('truetype'); }
+@font-face { font-family: 'K2D'; font-weight: 500; font-display: swap; src: url('../assets/fonts/K2D-Medium.ttf') format('truetype'); }
+@font-face { font-family: 'K2D'; font-weight: 600; font-display: swap; src: url('../assets/fonts/K2D-SemiBold.ttf') format('truetype'); }
+@font-face { font-family: 'K2D'; font-weight: 700; font-display: swap; src: url('../assets/fonts/K2D-Bold.ttf') format('truetype'); }
 
 :root {
   color-scheme: dark;
-  font-family:
-    'K2D',
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    "Leelawadee UI",
-    "Noto Sans Thai",
-    "Microsoft YaHei UI",
-    "Noto Sans CJK SC",
-    "PingFang SC",
-    "Microsoft JhengHei UI",
-    "Noto Sans CJK TC",
-    "PingFang TC",
-    sans-serif;
+
+  /* Neutral graphite. Artwork is the only colourful thing on screen, so surfaces carry no tint. */
+  --background: #0f1113;
+  --rail: #0b0c0e;
+  --surface: #17191c;
+  --raised: #1e2125;
+  --hover: #262a2f;
+  --hairline: rgba(255, 255, 255, .07);
+  --field-line: rgba(255, 255, 255, .16);
+  --text: #eceef0;
+  --text-secondary: #a5abb3;
+  --text-muted: #8a919a;
+  --accent: #3db4ff;
+  --accent-hover: #66c5ff;
+  --accent-ink: #04121c;
+  --running: #5fd38d;
+  --warning: #f2b84b;
+  --danger: #ff6b6b;
+  /* Solid enough for text over any screenshot. */
+  --over-art: rgba(11, 12, 14, .84);
+
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-dialog: 14px;
+  /* The one elevation: things that float above the page (menus, dialogs, notices). */
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, .45);
+  --focus-ring: 2px solid var(--accent);
+  --motion: 140ms cubic-bezier(.2, 0, 0, 1);
+
+  --rail-width: 208px;
+  --page-gutter: 32px;
+  /* Pages keep a stable scrollbar gutter, which already takes part of the right margin. */
+  --page-gutter-end: calc(var(--page-gutter) - 11px);
+
+  font-family: 'K2D', 'Segoe UI', 'Leelawadee UI', 'Microsoft YaHei UI', 'Microsoft JhengHei UI', 'Noto Sans CJK SC', 'Noto Sans CJK TC', system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-
-  /* Global Scrollbar Theming */
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
-
-  /* Color Palette - Vibrant Spatial Atmosphere */
-  --background: #07101e;
-  --background-fallback:
-    radial-gradient(ellipse 95% 85% at 62% 32%, #132a4e 0%, #09162b 56%, #050b16 100%);
-
-  /* Apple Liquid Glass Surfaces - Translucent dark-mode frosted glass with balanced specular rim */
-  --glass:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.015) 100%),
-    rgba(11, 20, 36, 0.64);
-  --glass-strong:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.02) 100%),
-    rgba(10, 19, 34, 0.74);
-  --glass-menu:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.02) 100%),
-    rgba(10, 19, 34, 0.82);
-  --glass-subtle: rgba(255, 255, 255, 0.06);
-  --glass-border: rgba(255, 255, 255, 0.16);
-  --glass-border-focus: rgba(147, 197, 253, 0.78);
-  --glass-inner-highlight:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
-    inset 0 -1px 0 0 rgba(148, 194, 255, 0.06);
-  --glass-filter: blur(var(--blur)) saturate(135%);
-  --glass-filter-strong: blur(var(--blur-large)) saturate(140%);
-  --surface-glass: var(--glass);
-  --surface-glass-strong: var(--glass-strong);
-
-  /* Surfaces & Controls */
-  --surface: rgba(14, 26, 46, 0.48);
-  --surface-hover: rgba(255, 255, 255, 0.12);
-  --surface-active: rgba(59, 130, 246, 0.22);
-  --surface-selected: rgba(59, 130, 246, 0.24);
-  --surface-interactive: rgba(255, 255, 255, 0.08);
-
-  /* Typography Colors - High Legibility Contrast */
-  --text: #f8fafc;
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --text-bright: #ffffff;
-
-  /* Accent - Vibrant Gradient Blue Tone */
-  --accent: #2563eb;
-  --accent-gradient: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 55%, #0284c7 100%);
-  --accent-gradient-hover: linear-gradient(135deg, #60a5fa 0%, #2563eb 55%, #0ea5e9 100%);
-  --accent-gradient-active: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
-  --accent-hover: #3b82f6;
-  --accent-active: #1d4ed8;
-  --accent-subtle: rgba(59, 130, 246, 0.16);
-  --accent-glow: rgba(59, 130, 246, 0.42);
-  --accent-contrast: #ffffff;
-
-  /* Borders & Dividers - Subtle and purposeful */
-  --border: rgba(96, 165, 250, 0.12);
-  --border-subtle: rgba(255, 255, 255, 0.06);
-  --control-border: rgba(255, 255, 255, 0.14);
-
-  /* Functional Status */
-  --success: #38bdf8;
-  --warning: #f59e0b;
-  --error: #ef4444;
-  --focus: #60a5fa;
-  --selection: rgba(59, 130, 246, 0.22);
-
-  /* Radii */
-  --radius-small: 6px;
-  --radius-medium: 12px;
-  --radius-large: 20px;
-  --radius-pill: 9999px;
-  --radius-panel: 20px;
-  --radius-control: 8px;
-
-  /* Blur Radii */
-  --blur-small: 10px;
-  --blur-medium: 16px;
-  --blur-large: 22px;
-  --blur: 18px;
-
-  /* Shadows - Layered, soft, deep */
-  --shadow-small: 0 2px 8px rgba(0, 0, 0, 0.28);
-  --shadow-medium: 0 8px 24px rgba(0, 0, 0, 0.38);
-  --shadow-large: 0 20px 50px rgba(0, 0, 0, 0.52);
-  --shadow-floating: var(--shadow-large);
-
-  /* Spacing */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --space-7: 48px;
-
-  /* Animation & Motion Timings (Smooth Interactive Curves) */
-  --duration-fast: 140ms;
-  --duration-normal: 220ms;
-  --duration-slow: 320ms;
-  --duration: 200ms;
-  --duration-artwork: 280ms;
-  --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-in: cubic-bezier(0.4, 0, 1, 1);
-  --duration-exit: 120ms;
+  scrollbar-color: rgba(255, 255, 255, .2) transparent;
 }
+/* K2D has no CJK glyphs; naming the right system face first keeps zh-CN and zh-TW from sharing the wrong Han forms. */
+:root:lang(zh-CN) { font-family: 'K2D', 'Microsoft YaHei UI', 'Noto Sans CJK SC', system-ui, sans-serif; }
+:root:lang(zh-TW) { font-family: 'K2D', 'Microsoft JhengHei UI', 'Noto Sans CJK TC', system-ui, sans-serif; }
 
-:root:lang(en) body, :root:lang(en) body *,
-:root:lang(th) body, :root:lang(th) body * {
-  font-family: 'K2D', sans-serif !important;
-  font-synthesis: none;
-}
-
-/* Global WebKit / Chromium Scrollbar Styling */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
-}
-
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
-  border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(59, 130, 246, 0.50);
-}
-
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
-
-::-webkit-scrollbar-button {
-  display: none;
-  width: 0;
-  height: 0;
-}
-
-
-:root:is(:lang(en), :lang(th)) body { font-weight: 400; }
-:root:is(:lang(en), :lang(th)) :is(h1, h2, h3, h4, .instance-name, .account-player-name, .pack-name) { font-weight: 600; }
-:root:is(:lang(en), :lang(th)) :is(.btn-primary, #play, .create-button, .editor-primary-action) { font-weight: 600; }
+@media (max-width: 1100px) { :root { --rail-width: 64px; --page-gutter: 24px; } }
+@media (min-width: 1700px) { :root { --page-gutter: 40px; } }

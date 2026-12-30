@@ -2,7 +2,7 @@
 import LoadingSkeleton from './LoadingSkeleton.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import type { MessageKey } from '../i18n/catalogs.ts';
-import '../styles/java-picker.css';
+import Icon from './Icon.vue';
 
 export interface JavaSettings {
   ok: boolean; error?: string; profile: string; inherited: boolean; globalProfile: string;
@@ -58,25 +58,48 @@ watch(() => props.revision, () => { if (!working.value) void load(); });
 
 <template>
   <section class="java-picker" :aria-label="t('javaRuntime')" :aria-busy="working">
-    <div class="java-picker-heading"><h3>{{ t('javaRuntime') }}</h3><span class="editor-feedback" role="status">{{ saved ? t('editorSaved') : '' }}</span></div>
-    <p class="java-picker-hint">{{ instanceId ? t('javaInstanceHint') : t('javaGlobalHint') }}</p>
-    <p v-if="error" class="editor-error" role="alert">{{ error }} <button class="btn-subtle" :disabled="working" @click="load">{{ t('retry') }}</button></p>
-    <LoadingSkeleton v-if="working && !data" :label="t('working')" :rows="3" />
+    <div class="java-heading"><h3 v-if="!instanceId">{{ t('javaRuntime') }}</h3><span class="java-saved" role="status">{{ saved ? t('editorSaved') : '' }}</span></div>
+    <p class="secondary">{{ instanceId ? t('javaInstanceHint') : t('javaGlobalHint') }}</p>
+    <p v-if="error" class="java-error" role="alert"><span class="error-text">{{ error }}</span><button type="button" class="button" :disabled="working" @click="load">{{ t('retry') }}</button></p>
+    <LoadingSkeleton v-if="working && !data" :label="t('working')" />
     <template v-if="data">
-      <label v-if="instanceId" class="check java-inherit"><input type="checkbox" :checked="data.inherited" :disabled="working || data.running" @change="select(($event.target as HTMLInputElement).checked ? 'inherit' : data.profile)" />{{ t('javaUseGlobal') }}<span>{{ name(options.find(option => option.id === data?.globalProfile) || options[0]) }}</span></label>
-      <p v-if="data.majors.length" class="java-picker-hint">{{ t('javaCompatibleVersions').replace('{versions}', data.majors.join(', ')) }}</p>
+      <label v-if="instanceId" class="check java-inherit"><input type="checkbox" :checked="data.inherited" :disabled="working || data.running" @change="select(($event.target as HTMLInputElement).checked ? 'inherit' : data.profile)" />{{ t('javaUseGlobal') }}<span class="secondary">{{ name(options.find(option => option.id === data?.globalProfile) || options[0]) }}</span></label>
       <div class="java-options" :class="{ 'is-unavailable': data.running || data.inherited }" role="group" :aria-label="t('javaRuntime')">
-        <button v-for="option in options" :key="option.id" type="button" class="java-option" :class="{ 'is-selected': !data.inherited && data.profile === option.id }" :aria-pressed="!data.inherited && data.profile === option.id" :disabled="working || data.running || data.inherited" :data-java-profile="option.id" @click="select(option.id, option.id === 'custom' && (data.profile !== 'custom' || !data.path))">
-          <strong>{{ name(option) }}</strong><span class="java-option-badge">{{ t(option.badge) }}</span>
+        <button v-for="option in options" :key="option.id" type="button" class="java-option" :aria-pressed="!data.inherited && data.profile === option.id" :disabled="working || data.running || data.inherited" :data-java-profile="option.id" @click="select(option.id, option.id === 'custom' && (data.profile !== 'custom' || !data.path))">
+          <strong>{{ name(option) }}</strong><span>{{ t(option.badge) }}</span><Icon name="check" :size="16" />
         </button>
       </div>
-      <div class="java-picker-description">
-        <p>{{ t(choice.description) }}</p>
-        <span v-for="description in descriptions" :key="description" class="java-description-size" aria-hidden="true">{{ t(description) }}</span>
-      </div>
-      <div v-if="data.profile === 'custom'" class="java-custom-path"><span>{{ t('javaExecutable') }}</span><output>{{ data.path || t('javaChooseExecutable') }}</output><button type="button" class="btn-subtle" :disabled="working || data.running || data.inherited" @click="select('custom', true)">{{ t('javaBrowse') }}</button></div>
+      <!-- Every description is laid out in the same cell, so choosing another option does not move what is below. -->
+      <div class="java-descriptions secondary"><p v-for="description in descriptions" :key="description" :class="{ 'is-current': description === choice.description }" :aria-hidden="description !== choice.description">{{ t(description) }}</p></div>
+      <div v-if="data.profile === 'custom'" class="java-path"><span>{{ t('javaExecutable') }}</span><output>{{ data.path || t('javaChooseExecutable') }}</output><button type="button" class="button" :disabled="working || data.running || data.inherited" @click="select('custom', true)">{{ t('javaBrowse') }}</button></div>
+      <p v-if="data.majors.length" class="hint">{{ t('javaCompatibleVersions').replace('{versions}', data.majors.join(', ')) }}</p>
       <details v-if="data.path && data.profile !== 'custom'" class="java-last-runtime"><summary>{{ t('javaLastRuntime') }}</summary><p>{{ [data.vendor, data.version].filter(Boolean).join(' · ') }}</p><output>{{ data.path }}</output></details>
-      <p v-if="data.running" class="java-picker-hint">{{ t('javaStopGame') }}</p>
+      <p v-if="data.running" class="hint">{{ t('javaStopGame') }}</p>
     </template>
   </section>
 </template>
+
+<style scoped>
+.java-picker { display: grid; gap: 14px; }
+.java-heading { display: flex; align-items: baseline; gap: 12px; }
+.java-saved { color: var(--running); font-size: 13px; }
+.java-heading + .secondary { margin-top: -8px; }
+.java-error { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.java-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.java-option { position: relative; display: grid; gap: 1px; align-content: center; min-height: 58px; padding: 9px 38px 9px 14px; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--surface); text-align: left; transition: background-color var(--motion); }
+.java-option > strong { font-weight: 500; }
+.java-option > span { color: var(--text-secondary); font-size: 12px; }
+.java-option > svg { position: absolute; top: 50%; right: 12px; color: var(--accent); opacity: 0; transform: translateY(-50%); }
+.java-option:hover:not(:disabled) { background: var(--raised); }
+.java-option[aria-pressed='true'] { border-color: var(--accent); background: var(--raised); }
+.java-option[aria-pressed='true'] > svg { opacity: 1; }
+.java-options.is-unavailable { opacity: .5; }
+.java-descriptions { display: grid; }
+.java-descriptions > p { grid-area: 1 / 1; visibility: hidden; }
+.java-descriptions > .is-current { visibility: visible; }
+.java-path { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 14px; padding: 12px 14px; border-radius: var(--radius-control); background: var(--surface); }
+.java-path > span { color: var(--text-secondary); font-size: 13px; }
+.java-path > output { grid-row: 2; overflow-wrap: anywhere; }
+.java-path > button { grid-area: 1 / 2 / span 2; background: var(--raised); }
+.java-last-runtime > p, .java-last-runtime > output { display: block; margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
+</style>

@@ -11,9 +11,9 @@ const options = computed(() => jvmPresets.map(preset => ({ value: preset.id, lab
 </script>
 
 <template>
-  <div class="setting-block jvm-preset-picker">
+  <div class="field-label jvm-preset-picker">
     <label :for="id">{{ t('jvmPreset') }}</label>
     <ThemedSelect :id="id" :label="t('jvmPreset')" :model-value="modelValue" :options="options" :disabled="disabled" @update:model-value="emit('update:modelValue', parseJvmPreset($event))" />
-    <p class="setting-hint">{{ t(choice.description) }}</p>
+    <p class="hint">{{ t(choice.description) }}</p>
   </div>
 </template>

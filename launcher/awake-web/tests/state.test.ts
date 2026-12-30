@@ -14,7 +14,6 @@ const instance = { id: 'one', name: 'One', group: '', minecraftVersion: '', load
 function environment(overrides: Record<string, unknown> = {}) {
   const calls: string[] = [];
   const stateChanged = new Signal();
-  const artworkChanged = new Signal();
   const operationFailed = new Signal();
   const snapshot = { ...emptySnapshot(), instances: [instance], selectedId: 'one' };
   const native = {
@@ -24,21 +23,21 @@ function environment(overrides: Record<string, unknown> = {}) {
     launchInstance: (_id: string, callback: (value: unknown) => void) => callback({ ok: true }),
     instanceDetails: (_id: string, _section: string, callback: (value: unknown) => void) => callback({ ok: true }),
     setPreference: (_key: string, _value: unknown, callback: (value: unknown) => void) => callback({ ok: true }),
-    stateChanged, artworkChanged, operationFailed, catalogFinished: new Signal(), editorChanged: new Signal(), editorRequested: new Signal(), accountsRequested: new Signal(), ...overrides,
+    stateChanged, operationFailed, catalogFinished: new Signal(), editorChanged: new Signal(), editorRequested: new Signal(), accountsRequested: new Signal(), ...overrides,
   };
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { qt: { webChannelTransport: {} }, QWebChannel: class { constructor(_transport: unknown, callback: (channel: unknown) => void) { callback({ objects: { awake: native } }); } } } });
   Object.defineProperty(globalThis, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   const scope = effectScope();
   const launcher = scope.run(() => useLauncher())!;
-  return { launcher, scope, native, calls, snapshot, stateChanged, artworkChanged, operationFailed };
+  return { launcher, scope, native, calls, snapshot, stateChanged, operationFailed };
 }
 test('signals are connected before frontendReady; disposal disconnects every listener', async () => {
-  const fixture = environment({ frontendReady: (callback: (value: unknown) => void) => { assert.equal(fixture.stateChanged.listeners.size, 1); assert.equal(fixture.artworkChanged.listeners.size, 1); callback(undefined); } });
+  const fixture = environment({ frontendReady: (callback: (value: unknown) => void) => { assert.equal(fixture.stateChanged.listeners.size, 1); callback(undefined); } });
   await fixture.launcher.connect();
   assert.equal(fixture.launcher.status.value, 'ready');
-  assert.equal(fixture.launcher.selected.value?.id, 'one');
+  assert.equal(fixture.launcher.state.value.selectedId, 'one');
   fixture.scope.stop();
-  assert.equal(fixture.stateChanged.listeners.size + fixture.artworkChanged.listeners.size + fixture.operationFailed.listeners.size, 0);
+  assert.equal(fixture.stateChanged.listeners.size + fixture.operationFailed.listeners.size, 0);
 });
 test('new state signal wins over initial snapshot and preference callback never mutates state', async () => {
   const fixture = environment();
@@ -87,57 +86,49 @@ test('failed launch shows detail and retry repeats the real operation', async ()
   await fixture.launcher.connect();
   await fixture.launcher.launch();
   assert.equal(fixture.launcher.failure.value?.detail, 'Java runtime missing');
-  assert.equal(fixture.launcher.selected.value?.id, 'one');
+  assert.equal(fixture.launcher.state.value.selectedId, 'one');
   await fixture.launcher.failure.value?.retry();
   assert.equal(count, 2);
   assert.equal(fixture.launcher.failure.value, null);
   fixture.scope.stop();
 });
-test('deleted selected instance and stale artwork never survive a native snapshot', async () => {
-  const fixture = environment();
+test('selecting runs beside other work and offers a retry only when it fails', async () => {
+  let count = 0;
+  const fixture = environment({ selectInstance: (_id: string, callback: (value: unknown) => void) => { count++; callback(count === 1 ? { ok: false, error: 'Instance disappeared' } : { ok: true }); } });
   await fixture.launcher.connect();
-  fixture.artworkChanged.emit('old', 'file:///secret', 'old error');
-  assert.equal(fixture.launcher.artworkFailure.value, null);
-  fixture.stateChanged.emit(emptySnapshot());
-  assert.equal(fixture.launcher.selected.value, undefined);
-  assert.equal(fixture.launcher.artwork.value, '');
+  const selecting = fixture.launcher.select('one');
+  assert.equal(fixture.launcher.busy.value, false);
+  await selecting;
+  assert.equal(fixture.launcher.failure.value?.detail, 'Instance disappeared');
+  await fixture.launcher.failure.value?.retry();
+  assert.equal(count, 2);
+  assert.equal(fixture.launcher.failure.value, null);
   fixture.scope.stop();
 });
-test('unsafe current artwork produces a visible screenshot failure', async () => {
+test('an unchanged push keeps the instance objects and a removed selection is dropped', async () => {
   const fixture = environment();
   await fixture.launcher.connect();
-  fixture.artworkChanged.emit('one', 'file:///secret', '');
-  assert.equal(fixture.launcher.artworkFailure.value?.code, 'artworkError');
-  assert.equal(fixture.launcher.artwork.value, '');
+  const before = fixture.launcher.state.value;
+  fixture.stateChanged.emit({ ...fixture.snapshot, modalActive: true });
+  assert.notEqual(fixture.launcher.state.value, before);
+  assert.equal(fixture.launcher.state.value.instances, before.instances);
+  fixture.stateChanged.emit({ ...emptySnapshot(), selectedId: 'one' });
+  assert.equal(fixture.launcher.state.value.selectedId, '');
   fixture.scope.stop();
 });
-test('switching instances cancels a pending image decode and displays only the current artwork', async () => {
-  const images: { onload: (() => void) | null; onerror: (() => void) | null; src: string }[] = [];
-  Object.defineProperty(globalThis, 'Image', { configurable: true, value: class {
-    onload: (() => void) | null = null;
-    onerror: (() => void) | null = null;
-    src = '';
-    naturalWidth = 1920;
-    naturalHeight = 1080;
-    constructor() { images.push(this); }
-    decode() { return Promise.resolve(); }
+test('cover commands name the instance, wait for the native result and surface its error', async () => {
+  const commands: unknown[][] = [];
+  const fixture = environment();
+  Object.assign(fixture.native, { coverCommand: (request: string, id: string, command: string, callback: (value: unknown) => void) => {
+    commands.push([id, command]);
+    callback({ ok: true });
+    fixture.native.catalogFinished.emit(request, command === 'browse' ? { ok: true, canceled: true } : { ok: false, error: 'Cover is locked' });
   } });
-  const fixture = environment();
   await fixture.launcher.connect();
-  fixture.artworkChanged.emit('one', 'awake://ui/artwork/old', '');
-  assert.equal(images.length, 1);
-  fixture.stateChanged.emit({ ...fixture.snapshot, instances: [instance, { ...instance, id: 'two' }], selectedId: 'two' });
-  assert.equal(images[0].src, '');
-  assert.equal(images[0].onload, null);
-  fixture.artworkChanged.emit('two', 'awake://ui/artwork/current', '');
-  images[1].onload?.();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(fixture.launcher.artwork.value, 'awake://ui/artwork/current');
-  assert.equal(fixture.launcher.artworkFailure.value, null);
-  fixture.artworkChanged.emit('two', '', '');
-  assert.equal(fixture.launcher.artwork.value, '');
+  assert.equal((await fixture.launcher.coverService.browse('one') as { canceled?: boolean }).canceled, true);
+  await assert.rejects(fixture.launcher.coverService.reset('one'), /Cover is locked/);
+  assert.deepEqual(commands, [['one', 'browse'], ['one', 'reset']]);
   fixture.scope.stop();
-  Reflect.deleteProperty(globalThis, 'Image');
 });
 
 test('native account requests open once per signal and disconnect on disposal', async () => {
