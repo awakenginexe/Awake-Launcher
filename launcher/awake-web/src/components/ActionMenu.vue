@@ -56,8 +56,8 @@ function keydown(event: KeyboardEvent) {
 
 <style scoped>
 .menu-backdrop { position: fixed; inset: 0; z-index: 30; }
-.action-menu { position: absolute; min-width: 208px; max-width: 320px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--raised); box-shadow: var(--shadow-float); transform-origin: top center; }
-.action-menu.is-open { animation: awake-pop-in 140ms var(--ease-out); }
+.action-menu { position: absolute; min-width: 208px; max-width: 320px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; border: 1px solid rgba(255, 255, 255, .1); border-radius: var(--radius-card); background: rgba(28, 31, 36, .92); backdrop-filter: blur(12px); box-shadow: var(--shadow-float); transform-origin: top center; }
+.action-menu.is-open { animation: awake-pop-in 240ms var(--ease-liquid); }
 .action-menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 32px; padding: 5px 10px; border-radius: var(--radius-control); text-align: left; line-height: 1.45; transition: background-color var(--motion-fast), color var(--motion-fast), transform var(--motion-fast); }
 .action-menu button:active:not(:disabled) { transform: scale(.98); }
 .action-menu button > svg { color: var(--text-secondary); }

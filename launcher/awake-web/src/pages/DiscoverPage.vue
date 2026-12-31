@@ -108,7 +108,6 @@ function install(payload: { versionId: string; name: string; group: string }) {
   const pack = selected.value;
   if (!pack || !payload.versionId || !props.enabled) return;
   emit('install', { provider: provider.value, packId: pack.id, versionId: payload.versionId, name: payload.name, group: payload.group });
-  close();
 }
 watch(provider, () => { query.value = ''; void load(); });
 // A keystroke also invalidates the request that is still under way for the older query.
@@ -175,14 +174,14 @@ onUnmounted(() => { clearTimeout(timer); ++searchRevision; ++versionRevision; ++
 .discover-providers { border-bottom: 1px solid var(--hairline); }
 .discover-results { padding-top: 16px; }
 .discover-note { margin-bottom: 12px; }
-.pack-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 6px; margin: 0 -12px; animation: awake-panel-in 200ms var(--ease-out); }
-.modpack-card { display: flex; align-items: flex-start; gap: 16px; width: 100%; height: 100%; padding: 12px; border: 1px solid transparent; border-radius: var(--radius-card); text-align: left; content-visibility: auto; contain-intrinsic-size: auto 400px auto 112px; transition: background-color var(--motion), border-color var(--motion), transform var(--motion-fast); }
-.modpack-card:hover { background: var(--surface); border-color: var(--hairline); transform: translateY(-2px); }
-.modpack-card:active { transform: scale(.985); }
+.pack-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 6px; margin: 0 -12px; animation: awake-panel-in 340ms var(--ease-liquid); }
+.modpack-card { display: flex; align-items: flex-start; gap: 16px; width: 100%; height: 100%; padding: 12px; border: 1px solid transparent; border-radius: var(--radius-card); text-align: left; content-visibility: auto; contain-intrinsic-size: auto 400px auto 112px; transition: background-color 320ms var(--ease-liquid), border-color 320ms var(--ease-liquid), transform 320ms var(--ease-liquid), box-shadow 320ms var(--ease-liquid); }
+.modpack-card:hover { background: var(--surface); border-color: rgba(255, 255, 255, .09); transform: translateY(-3px); box-shadow: 0 10px 26px rgba(0, 0, 0, .28); }
+.modpack-card:active { transform: translateY(-1px) scale(.985); }
 .modpack-card[aria-pressed='true'] { background: var(--raised); }
 .modpack-card:focus-visible { outline-offset: -2px; }
-.modpack-card > img { border-radius: var(--radius-control); object-fit: cover; transition: transform 240ms var(--ease-out); }
-.modpack-card:hover > img { transform: scale(1.05); }
+.modpack-card > img { border-radius: var(--radius-control); object-fit: cover; transition: transform 420ms var(--ease-liquid); }
+.modpack-card:hover > img { transform: scale(1.07); }
 .pack-copy { min-width: 0; }
 .pack-copy > strong { display: block; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .pack-description { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text-secondary); font-size: 13px; }

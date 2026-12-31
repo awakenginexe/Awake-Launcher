@@ -283,7 +283,7 @@ defineExpose({ focusSearch, focusActive });
 .library-playtime > strong { color: var(--text-secondary); font-weight: 500; }
 
 /* Cards carry their own 8px padding, so the negative margin lines the artwork up with the toolbar above it. */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(236px, 15vw, 300px), 1fr)); gap: 12px 8px; margin: 0 -8px; animation: awake-panel-in 200ms var(--ease-out); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(236px, 15vw, 300px), 1fr)); gap: 12px 8px; margin: 0 -8px; animation: awake-panel-in 320ms var(--ease-liquid); }
 .cards.is-few { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); max-width: 1320px; }
 .grid-heading { grid-column: 1 / -1; padding: 16px 8px 0; }
 .grid-heading:first-child { padding-top: 0; }
@@ -294,7 +294,7 @@ defineExpose({ focusSearch, focusActive });
 .loading-cards span { display: block; aspect-ratio: 16 / 9; border-radius: var(--radius-card); background: linear-gradient(90deg, var(--surface) 25%, var(--raised) 50%, var(--surface) 75%); background-size: 200% 100%; animation: awake-shimmer 1.4s ease-in-out infinite; }
 .loading-cards i { display: block; width: 60%; height: 14px; margin: 14px 0 26px; border-radius: 4px; background: linear-gradient(90deg, var(--surface) 25%, var(--raised) 50%, var(--surface) 75%); background-size: 200% 100%; animation: awake-shimmer 1.4s ease-in-out infinite; }
 
-.list { margin: 0 -8px; animation: awake-panel-in 200ms var(--ease-out); }
+.list { margin: 0 -8px; animation: awake-panel-in 320ms var(--ease-liquid); }
 .list-head { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding-right: 114px; color: var(--text-muted); font-size: 12px; }
 .list-head > .cell-name { flex: 1; }
 .is-list .library-section { padding-top: 6px; }

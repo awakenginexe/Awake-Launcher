@@ -108,14 +108,14 @@ onUnmounted(() => {
 
 <style>
 .select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
-.select-trigger > svg { color: var(--text-secondary); transition: transform var(--motion); }
+.select-trigger > svg { color: var(--text-secondary); transition: transform 280ms var(--ease-liquid); }
 .select-trigger[aria-expanded='true'] > svg { transform: rotate(180deg); }
 .select-copy { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .select-copy > img { image-rendering: pixelated; border-radius: 3px; }
 .select-copy > span { min-width: 0; overflow-wrap: anywhere; }
 .select-trigger .select-copy > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.select-menu { position: fixed; z-index: 60; overflow-y: auto; padding: 6px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--raised); box-shadow: var(--shadow-float); transform-origin: top center; }
-.select-menu.is-open { animation: awake-pop-in 140ms var(--ease-out); }
+.select-menu { position: fixed; z-index: 60; overflow-y: auto; padding: 6px; border: 1px solid rgba(255, 255, 255, .1); border-radius: var(--radius-card); background: rgba(28, 31, 36, .92); backdrop-filter: blur(12px); box-shadow: var(--shadow-float); transform-origin: top center; }
+.select-menu.is-open { animation: awake-pop-in 240ms var(--ease-liquid); }
 .select-option { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; padding: 5px 10px; border-radius: var(--radius-control); color: var(--text-secondary); cursor: pointer; transition: background-color var(--motion-fast), color var(--motion-fast); }
 .select-option[aria-selected='true'] { color: var(--text); }
 .select-option.is-active { background: rgba(255, 255, 255, .08); color: var(--text); }

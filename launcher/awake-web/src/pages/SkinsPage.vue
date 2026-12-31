@@ -168,10 +168,10 @@ onUnmounted(() => { revision++; });
 .skin-model-field > .hint { margin-top: 8px; }
 .skin-model-options > button { min-width: 96px; }
 .skin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
-.skin-default, .skin-cape-choice { display: grid; align-content: start; justify-items: center; gap: 6px; min-width: 0; padding: 12px 8px 8px; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--surface); color: var(--text-secondary); font-size: 13px; transition: background-color var(--motion), border-color var(--motion), color var(--motion), transform var(--motion-fast); }
-.skin-default:hover:not(:disabled), .skin-cape-choice:hover:not(:disabled) { background: var(--raised); transform: translateY(-2px); }
-.skin-default:active:not(:disabled), .skin-cape-choice:active:not(:disabled) { transform: scale(.97); }
-.skin-default[aria-pressed='true'], .skin-cape-choice[aria-pressed='true'] { border-color: var(--accent); background: var(--raised); color: var(--text); }
+.skin-default, .skin-cape-choice { display: grid; align-content: start; justify-items: center; gap: 6px; min-width: 0; padding: 12px 8px 8px; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--surface); color: var(--text-secondary); font-size: 13px; transition: background-color 280ms var(--ease-liquid), border-color 280ms var(--ease-liquid), color 280ms var(--ease-liquid), transform 320ms var(--ease-liquid), box-shadow 320ms var(--ease-liquid); }
+.skin-default:hover:not(:disabled), .skin-cape-choice:hover:not(:disabled) { background: var(--raised); transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0, 0, 0, .26); }
+.skin-default:active:not(:disabled), .skin-cape-choice:active:not(:disabled) { transform: translateY(-1px) scale(.97); }
+.skin-default[aria-pressed='true'], .skin-cape-choice[aria-pressed='true'] { border-color: var(--accent); background: var(--raised); color: var(--text); box-shadow: 0 0 0 1px var(--accent), 0 8px 22px rgba(61, 180, 255, .16); }
 .skin-default > span, .skin-cape-choice > span:last-child { max-width: 100%; overflow-wrap: anywhere; line-height: 1.45; }
 .skin-cape-choice:disabled { opacity: .5; }
 .skin-cape-image { width: 40px; height: 64px; background-position: -4px -4px; background-repeat: no-repeat; background-size: 256px 128px; image-rendering: pixelated; }

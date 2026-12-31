@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { Action, LauncherSettings, UpdateState } from '../features/library/model.ts';
 import { presetFits } from '../features/library/memory.ts';
 import type { MessageKey } from '../i18n/catalogs.ts';
@@ -45,7 +45,17 @@ function checked(event: Event) {
 const number = (event: Event) => Number((event.target as HTMLInputElement).value);
 /** Java and graphics ask the native side for data; once opened they stay so that switching back shows no loading state. */
 const opened = ref(new Set<string>());
-watch(() => props.tab, tab => { opened.value.add(tab); }, { immediate: true });
+const nav = ref<HTMLElement>();
+const pill = ref({ top: 0, height: 0, visible: false });
+const observer = new ResizeObserver(measure);
+function measure() {
+  const active = nav.value?.querySelector<HTMLElement>('.settings-tab-btn[aria-current]');
+  if (active) pill.value = { top: active.offsetTop, height: active.offsetHeight, visible: true };
+  else pill.value = { top: 0, height: 0, visible: false };
+}
+watch(() => props.tab, tab => { opened.value.add(tab); void nextTick(measure); }, { immediate: true });
+onMounted(() => { if (nav.value) observer.observe(nav.value); measure(); });
+onUnmounted(() => observer.disconnect());
 function keydown(event: KeyboardEvent) {
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
   event.preventDefault();
@@ -58,8 +68,9 @@ function keydown(event: KeyboardEvent) {
 
 <template>
   <div class="settings-page">
-    <nav class="settings-nav" :aria-label="t('settings')" @keydown="keydown">
+    <nav ref="nav" class="settings-nav" :aria-label="t('settings')" @keydown="keydown">
       <h1>{{ t('settings') }}</h1>
+      <span class="settings-indicator" aria-hidden="true" :style="{ transform: `translateY(${pill.top}px)`, height: `${pill.height}px`, opacity: pill.visible ? 1 : 0 }"></span>
       <button v-for="item in tabs" :key="item.id" type="button" class="settings-tab-btn" :data-tab="item.id" :aria-current="tab === item.id ? 'page' : undefined" @click="emit('update:tab', item.id)"><Icon :name="item.icon" :size="18" />{{ t(item.label) }}</button>
     </nav>
     <div class="settings-content" :data-active-tab="tab">
@@ -123,24 +134,24 @@ function keydown(event: KeyboardEvent) {
 .settings-page { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 48px; padding: 24px var(--page-gutter-end) 40px var(--page-gutter); }
 .settings-nav { position: sticky; top: 24px; align-self: start; display: grid; gap: 2px; }
 .settings-nav > h1 { margin-bottom: 16px; }
-.settings-tab-btn { position: relative; display: flex; align-items: center; gap: 12px; min-height: 38px; margin-left: -12px; padding: 5px 12px; border-radius: var(--radius-control); color: var(--text-secondary); text-align: left; transition: background-color var(--motion), color var(--motion), transform var(--motion-fast); }
-.settings-tab-btn::before { content: ''; position: absolute; left: 2px; top: 50%; width: 3px; height: 18px; border-radius: 99px; background: var(--accent); transform: translateY(-50%) scaleY(0); opacity: 0; transition: transform var(--motion), opacity var(--motion); }
-.settings-tab-btn:hover { background: var(--surface); color: var(--text); }
+.settings-indicator { position: absolute; top: 0; left: -12px; right: 0; z-index: 0; border: 1px solid rgba(255, 255, 255, .06); border-radius: var(--radius-control); background: var(--raised); box-shadow: 0 2px 10px rgba(0, 0, 0, .2); pointer-events: none; transition: transform 340ms var(--ease-liquid), height 340ms var(--ease-liquid), opacity var(--motion-fast); }
+.settings-indicator::before { content: ''; position: absolute; left: 2px; top: 50%; width: 3px; height: 18px; border-radius: 99px; background: var(--accent); box-shadow: 0 0 10px rgba(61, 180, 255, .5); transform: translateY(-50%); }
+.settings-tab-btn { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; min-height: 38px; margin-left: -12px; padding: 5px 12px; border-radius: var(--radius-control); color: var(--text-secondary); text-align: left; transition: background-color var(--motion), color var(--motion), transform var(--motion-fast); }
+.settings-tab-btn:hover { background: rgba(255, 255, 255, .04); color: var(--text); }
 .settings-tab-btn:active { transform: scale(.98); }
-.settings-tab-btn[aria-current] { background: var(--raised); color: var(--text); font-weight: 500; }
-.settings-tab-btn[aria-current]::before { transform: translateY(-50%) scaleY(1); opacity: 1; }
+.settings-tab-btn[aria-current] { color: var(--text); font-weight: 500; }
 .settings-tab-btn:focus-visible { outline-offset: -2px; }
 .settings-content { max-width: 720px; padding-top: 8px; }
-.settings-content > h2 { margin-bottom: 12px; animation: awake-panel-in 200ms var(--ease-out); }
-.panel-enter-active { animation: awake-panel-in 200ms var(--ease-out); }
+.settings-content > h2 { margin-bottom: 12px; animation: awake-panel-in 320ms var(--ease-liquid); }
+.panel-enter-active { animation: awake-panel-in 320ms var(--ease-liquid); }
 .panel-leave-active { display: none; }
-.setting { display: flex; align-items: center; justify-content: space-between; gap: 32px; min-height: 64px; padding: 14px 0; animation: awake-panel-in 200ms var(--ease-out); }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 32px; min-height: 64px; padding: 14px 0; animation: awake-panel-in 320ms var(--ease-liquid); }
 .setting + .setting, .setting-stack + .setting { border-top: 1px solid var(--hairline); }
 .setting-copy { min-width: 0; }
 .setting-copy > label, .setting-copy > strong { display: block; font-weight: 500; }
 .setting-copy > p { color: var(--text-secondary); font-size: 13px; }
 .setting > :deep(.select-trigger) { width: 200px; flex-shrink: 0; }
-.setting-stack { display: grid; gap: 20px; padding: 8px 0 20px; animation: awake-panel-in 200ms var(--ease-out); }
+.setting-stack { display: grid; gap: 20px; padding: 8px 0 20px; animation: awake-panel-in 320ms var(--ease-liquid); }
 .setting-pair { display: flex; gap: 14px; }
 .window-sizes { justify-self: start; }
 .window-sizes > button { padding: 4px 14px; }
@@ -149,7 +160,7 @@ function keydown(event: KeyboardEvent) {
 .setting-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .setting-actions > :deep(.button-quiet) { order: 3; }
 .report-bug { justify-self: start; margin-left: -14px; }
-.folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-bottom: 20px; padding-top: 4px; animation: awake-panel-in 200ms var(--ease-out); }
+.folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-bottom: 20px; padding-top: 4px; animation: awake-panel-in 320ms var(--ease-liquid); }
 .folder-button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 14px; border-radius: var(--radius-control); background: var(--surface); text-align: left; transition: background-color var(--motion), transform var(--motion-fast); }
 .folder-button:hover:not(:disabled) { background: var(--raised); }
 .folder-button:active:not(:disabled) { transform: scale(.98); }

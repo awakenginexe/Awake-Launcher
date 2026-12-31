@@ -36,18 +36,18 @@ const tabindex = computed(() => props.tabbable ? 0 : -1);
 </template>
 
 <style scoped>
-.instance-row { position: relative; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 8px; border-radius: var(--radius-control); content-visibility: auto; contain-intrinsic-size: auto 48px; transition: background-color var(--motion-fast); }
+.instance-row { position: relative; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 8px; border-radius: var(--radius-control); content-visibility: auto; contain-intrinsic-size: auto 48px; transition: background-color 240ms var(--ease-liquid); }
 .instance-row:hover, .instance-row:focus-within { background: var(--surface); }
 .row-art { width: 64px; height: 36px; flex-shrink: 0; overflow: hidden; border-radius: 4px; background: var(--raised); }
-.row-art :deep(.cover-image) { transition: transform 240ms var(--ease-out); }
-.instance-row:hover .row-art :deep(.cover-image) { transform: scale(1.06); }
+.row-art :deep(.cover-image) { transition: transform 420ms var(--ease-liquid); }
+.instance-row:hover .row-art :deep(.cover-image) { transform: scale(1.08); }
 .instance-select { flex: 1; min-width: 0; text-align: left; }
 .instance-select::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius-control); }
 .instance-select:focus-visible { outline: none; }
 .instance-select:focus-visible::after { outline: var(--focus-ring); outline-offset: -2px; }
 .instance-name { display: block; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .row-tools { position: relative; z-index: 1; display: flex; }
-.row-tools .icon-button { width: 34px; height: 34px; transition: background-color var(--motion-fast), color var(--motion-fast), opacity var(--motion), transform var(--motion-fast); }
+.row-tools .icon-button { width: 34px; height: 34px; transition: background-color var(--motion-fast), color var(--motion-fast), opacity 260ms var(--ease-liquid), transform 260ms var(--ease-liquid); }
 .row-tools .icon-button:hover:not(:disabled) { background: var(--hover); }
 .pin-toggle, .card-more { opacity: 0; transform: translateX(4px); }
 .instance-row:hover .icon-button:not(:disabled), .instance-row:focus-within .icon-button:not(:disabled), .is-pinned .pin-toggle { opacity: 1; transform: none; }

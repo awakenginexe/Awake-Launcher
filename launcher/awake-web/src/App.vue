@@ -255,8 +255,8 @@ onUnmounted(() => { window.removeEventListener('keydown', keydown); clearTimeout
 .shell { display: flex; height: 100%; }
 .page-area { position: relative; flex: 1; min-width: 0; height: 100%; overflow: hidden; outline: none; }
 .page-scroll { height: 100%; overflow: hidden auto; scrollbar-gutter: stable; }
-.page-enter-active { animation: awake-page-in 220ms var(--ease-out); }
-.page-leave-active { display: none; }
+.page-enter-active { animation: awake-page-in 380ms var(--ease-liquid); }
+.page-leave-active { position: absolute; inset: 0; z-index: 1; pointer-events: none; animation: awake-page-out 220ms var(--ease-out-soft) forwards; }
 .skip-link { position: absolute; top: 8px; left: 8px; z-index: 50; padding: 8px 14px; border-radius: var(--radius-control); background: var(--accent); color: var(--accent-ink); font-weight: 600; text-decoration: none; transform: translateY(-60px); }
 .skip-link:focus { transform: none; }
 .connection-error { display: grid; align-content: center; justify-items: start; gap: 10px; max-width: 560px; height: 100%; margin: 0 auto; padding: 24px; overflow: auto; }
@@ -264,12 +264,12 @@ onUnmounted(() => { window.removeEventListener('keydown', keydown); clearTimeout
 .connection-error > details { width: 100%; }
 .native-dialog-shade { position: fixed; inset: 0; z-index: 45; background: rgba(0, 0, 0, .6); }
 .notices { position: fixed; right: 20px; bottom: 20px; z-index: 50; display: grid; gap: 10px; width: min(360px, calc(100vw - 40px)); pointer-events: none; }
-.notice { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--raised); box-shadow: var(--shadow-float); pointer-events: auto; animation: notice-in 220ms var(--ease-out); }
+.notice { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--raised); box-shadow: var(--shadow-float); pointer-events: auto; animation: notice-in 340ms var(--ease-liquid); }
 .notice > strong { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .notice > p { color: var(--text-secondary); overflow-wrap: anywhere; }
 .notice > .busy-bar { margin-top: 6px; }
 .operation-error > strong > svg { color: var(--danger); }
 .notice-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .notice-actions > .retry-error { background: var(--hover); }
-@keyframes notice-in { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes notice-in { from { opacity: 0; transform: translateY(16px) scale(.95); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
 </style>

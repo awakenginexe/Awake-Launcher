@@ -75,6 +75,15 @@ const versionChoices = computed(() => gameVersions.value.filter(item => showSnap
 const versionChanged = computed(() => targetMinecraft.value !== props.instance.minecraftVersion || targetLoader.value !== (props.instance.loader || 'Vanilla'));
 const versionLocked = computed(() => disabled.value || versionPending.value || props.instance.running || !gameVersions.value.length);
 const root = ref<HTMLElement>();
+const nav = ref<HTMLElement>();
+const pill = ref({ top: 0, height: 0, visible: false });
+const navObserver = new ResizeObserver(measureNav);
+function measureNav() {
+  const active = nav.value?.querySelector<HTMLElement>('.editor-tab[aria-current]');
+  if (active) pill.value = { top: active.offsetTop, height: active.offsetHeight, visible: true };
+  else pill.value = { top: 0, height: 0, visible: false };
+}
+function suspend() { closed = true; ++revision; stopPoll(); }
 let revision = 0;
 let closed = false;
 let poll: ReturnType<typeof setTimeout> | undefined;
@@ -280,25 +289,30 @@ watch(() => props.change, change => {
 });
 watch(settings, () => { fieldErrors.value = {}; }, { deep: true });
 watch(showModBrowser, value => { if (!value) void load(true); });
+watch(section, () => void nextTick(measureNav));
+watch(sections, () => void nextTick(measureNav));
 onMounted(() => {
+  if (nav.value) navObserver.observe(nav.value);
+  measureNav();
   document.addEventListener('visibilitychange', activity); window.addEventListener('focus', activity); window.addEventListener('blur', activity);
   void load();
 });
 onUnmounted(() => {
-  closed = true; ++revision; stopPoll();
+  closed = true; ++revision; stopPoll(); navObserver.disconnect();
   document.removeEventListener('visibilitychange', activity); window.removeEventListener('focus', activity); window.removeEventListener('blur', activity);
 });
-defineExpose({ leave, idle, show: changeSection });
+defineExpose({ leave, idle, show: changeSection, suspend });
 </script>
 
 <template>
   <div ref="root" class="editor">
-    <nav class="editor-nav" :aria-label="t('editorSidebarLabel')" @keydown="sectionKeydown">
+    <nav ref="nav" class="editor-nav" :aria-label="t('editorSidebarLabel')" @keydown="sectionKeydown">
+      <span class="editor-indicator" aria-hidden="true" :style="{ transform: `translateY(${pill.top}px)`, height: `${pill.height}px`, opacity: pill.visible ? 1 : 0 }"></span>
       <button v-for="item in sections" :key="item.id" type="button" class="editor-tab" :class="{ separated: item.separated }" :data-section="item.id" :aria-current="section === item.id ? 'page' : undefined" @click="changeSection(item.id)">{{ t(item.label) }}</button>
     </nav>
     <div class="editor-content" :data-active-section="section" :aria-busy="loading || working">
       <header class="editor-header">
-        <h2>{{ title }}</h2>
+        <h2 :key="section">{{ title }}</h2>
         <span class="editor-feedback" role="status">{{ feedback }}</span>
         <button v-if="section !== 'overview' && !instance.managerLinked" type="button" class="button button-quiet editor-advanced" :disabled="disabled || dirty" :title="t('editorAdvancedHint')" @click="run('openAdvanced', { section }, false)"><Icon name="external" :size="15" />{{ t('editorAdvancedTools') }}</button>
         <button type="button" class="icon-button editor-refresh" :disabled="disabled || dirty" :aria-label="t('refresh')" :title="t('refresh')" @click="fileSection ? run('refreshFiles', { section }) : load(true)"><Icon name="refresh" :size="16" /></button>
@@ -399,18 +413,18 @@ defineExpose({ leave, idle, show: changeSection });
 <style>
 .editor { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 36px; scroll-margin-top: 0; }
 .editor-nav { position: sticky; top: 24px; align-self: start; display: grid; gap: 1px; max-height: calc(100vh - 48px); margin-left: -12px; overflow-y: auto; }
-.editor-tab { position: relative; min-height: 32px; padding: 4px 12px; border-radius: var(--radius-control); color: var(--text-secondary); text-align: left; transition: background-color var(--motion), color var(--motion), transform var(--motion-fast); }
-.editor-tab::before { content: ''; position: absolute; left: 2px; top: 50%; width: 3px; height: 16px; border-radius: 99px; background: var(--accent); transform: translateY(-50%) scaleY(0); opacity: 0; transition: transform var(--motion), opacity var(--motion); }
-.editor-tab:hover { color: var(--text); background: var(--surface); }
+.editor-indicator { position: absolute; top: 0; left: 0; right: 0; z-index: 0; border: 1px solid rgba(255, 255, 255, .06); border-radius: var(--radius-control); background: var(--raised); box-shadow: 0 2px 10px rgba(0, 0, 0, .2); pointer-events: none; transition: transform 340ms var(--ease-liquid), height 340ms var(--ease-liquid), opacity var(--motion-fast); }
+.editor-indicator::before { content: ''; position: absolute; left: 2px; top: 50%; width: 3px; height: 16px; border-radius: 99px; background: var(--accent); box-shadow: 0 0 10px rgba(61, 180, 255, .5); transform: translateY(-50%); }
+.editor-tab { position: relative; z-index: 1; min-height: 32px; padding: 4px 12px; border-radius: var(--radius-control); color: var(--text-secondary); text-align: left; transition: background-color var(--motion), color var(--motion), transform var(--motion-fast); }
+.editor-tab:hover { color: var(--text); background: rgba(255, 255, 255, .04); }
 .editor-tab:active { transform: scale(.98); }
-.editor-tab[aria-current] { background: var(--raised); color: var(--text); font-weight: 500; }
-.editor-tab[aria-current]::before { transform: translateY(-50%) scaleY(1); opacity: 1; }
+.editor-tab[aria-current] { color: var(--text); font-weight: 500; }
 .editor-tab:focus-visible { outline-offset: -2px; }
 .editor-tab.separated { margin-top: 10px; }
 .editor-content { display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 1200px; padding-bottom: 32px; }
 .editor-content h3 { margin-top: 8px; }
 .editor-header { display: flex; align-items: center; gap: 6px; min-height: 36px; }
-.editor-header > h2 { margin-right: 10px; }
+.editor-header > h2 { margin-right: 10px; animation: awake-panel-in 300ms var(--ease-liquid); }
 .editor-feedback { flex: 1; min-width: 0; color: var(--running); font-size: 13px; }
 .editor-error { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 16px; border-radius: var(--radius-control); background: var(--raised); color: var(--danger); }
 .editor-error > p { flex: 1; min-width: 200px; overflow-wrap: anywhere; }
@@ -429,7 +443,7 @@ defineExpose({ leave, idle, show: changeSection });
 .editor-block > legend, .editor-block > h3 { margin: 0; font-size: 16px; font-weight: 600; }
 .editor-block > legend { margin-bottom: 14px; }
 .jvm-arguments { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 13px; }
-.editor-remove-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 16px; border-radius: var(--radius-control); background: var(--raised); animation: awake-panel-in 180ms var(--ease-out); }
+.editor-remove-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 16px; border-radius: var(--radius-control); background: var(--raised); animation: awake-panel-in 280ms var(--ease-liquid); }
 .editor-remove-confirm > p { flex: 1; min-width: 200px; overflow-wrap: anywhere; }
 .editor-file-row { content-visibility: auto; contain-intrinsic-size: auto 60px; transition: background-color var(--motion-fast), opacity var(--motion); }
 .editor-file-row.is-disabled strong { color: var(--text-secondary); }
@@ -439,7 +453,7 @@ defineExpose({ leave, idle, show: changeSection });
 .facts dt { color: var(--text-secondary); }
 .facts dd { overflow-wrap: anywhere; }
 /* Stays in reach while a long settings page scrolls under it. */
-.editor-save-bar { position: sticky; bottom: 16px; z-index: 4; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 10px 10px 18px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--raised); box-shadow: var(--shadow-float); animation: awake-page-in 180ms var(--ease-out); }
+.editor-save-bar { position: sticky; bottom: 16px; z-index: 4; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 10px 10px 18px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--raised); box-shadow: var(--shadow-float); animation: awake-page-in 300ms var(--ease-liquid); }
 .editor-save-bar > span { flex: 1; min-width: 120px; font-weight: 500; }
 .editor-save-bar > .editor-revert { background: var(--hover); }
 @media (max-width: 1100px) { .editor { grid-template-columns: 160px minmax(0, 1fr); gap: 24px; } }

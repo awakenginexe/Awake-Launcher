@@ -32,11 +32,16 @@
   /* The one elevation: things that float above the page (menus, dialogs, notices). */
   --shadow-float: 0 12px 32px rgba(0, 0, 0, .45);
   --focus-ring: 2px solid var(--accent);
-  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-liquid: cubic-bezier(.16, 1, .3, 1);
+  --ease-fluid: cubic-bezier(.22, 1, .36, 1);
+  --ease-out-soft: cubic-bezier(.25, 1, .5, 1);
+  --ease-out: var(--ease-liquid);
   --ease-spring: cubic-bezier(.22, 1.15, .36, 1);
-  --motion-fast: 140ms var(--ease-out);
-  --motion: 180ms var(--ease-out);
-  --motion-enter: 240ms var(--ease-out);
+  --motion-fast: 200ms var(--ease-fluid);
+  --motion: 280ms var(--ease-liquid);
+  --motion-fluid: 360ms var(--ease-liquid);
+  --motion-enter: 340ms var(--ease-liquid);
+  --motion-slow: 520ms var(--ease-liquid);
 
   --rail-width: 208px;
   --page-gutter: 32px;

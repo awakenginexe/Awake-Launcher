@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { AccountItem, UpdateState } from '../features/library/model.ts';
 import type { MessageKey } from '../i18n/catalogs.ts';
 import Icon, { type IconName } from './Icon.vue';
@@ -14,10 +14,23 @@ const updateLabel = computed(() => ({
   available: props.t('updateTo').replace('{version}', props.updates.latestVersion),
   downloading: props.t('updateDownloading'), installing: props.t('updateInstalling'),
 } as Record<string, string>)[props.updates.status] ?? '');
+const rail = ref<HTMLElement>();
+const pill = ref({ top: 0, height: 0, visible: false });
+const observer = new ResizeObserver(measure);
+function measure() {
+  const active = rail.value?.querySelector<HTMLElement>('.rail-item[aria-current]');
+  if (active) pill.value = { top: active.offsetTop, height: active.offsetHeight, visible: true };
+  else pill.value = { top: 0, height: 0, visible: false };
+}
+watch(() => props.page, () => void nextTick(measure));
+watch(() => props.updates.status, () => void nextTick(measure));
+onMounted(() => { if (rail.value) observer.observe(rail.value); measure(); });
+onUnmounted(() => observer.disconnect());
 </script>
 
 <template>
-  <nav class="rail" :aria-label="t('navigation')">
+  <nav ref="rail" class="rail" :aria-label="t('navigation')">
+    <span class="rail-indicator" aria-hidden="true" :style="{ transform: `translateY(${pill.top}px)`, height: `${pill.height}px`, opacity: pill.visible ? 1 : 0 }"></span>
     <button v-for="place in places" :key="place.id" type="button" class="rail-item" :data-page="place.id" :aria-current="current(place.id) ? 'page' : undefined" @click="emit('go', place.id)"><Icon :name="place.icon" :size="20" /><span>{{ t(place.label) }}</span></button>
     <div class="rail-space"></div>
     <button v-if="updateLabel" type="button" class="rail-item update-shortcut" @click="emit('updates')"><Icon name="download" :size="20" /><span>{{ updateLabel }}</span></button>
@@ -32,15 +45,15 @@ const updateLabel = computed(() => ({
 
 <style scoped>
 .rail { position: relative; z-index: 10; display: flex; flex-direction: column; gap: 2px; width: var(--rail-width); flex-shrink: 0; padding: 14px 10px 12px; background: var(--rail); }
+.rail-indicator { position: absolute; top: 0; left: 10px; right: 10px; z-index: 0; border: 1px solid rgba(255, 255, 255, .06); border-radius: var(--radius-control); background: var(--raised); box-shadow: 0 2px 10px rgba(0, 0, 0, .24); pointer-events: none; transition: transform var(--motion-fluid), height var(--motion-fluid), opacity var(--motion-fast); }
+.rail-indicator::before { content: ''; position: absolute; left: 2px; top: 50%; width: 3px; height: 18px; border-radius: 99px; background: var(--accent); box-shadow: 0 0 10px rgba(61, 180, 255, .5); transform: translateY(-50%); }
 .rail-space { flex: 1; }
-.rail-item { position: relative; display: flex; align-items: center; gap: 14px; min-height: 42px; padding: 0 12px; border-radius: var(--radius-control); color: var(--text-secondary); font-weight: 500; text-align: left; transition: background-color var(--motion), color var(--motion), transform var(--motion-fast); }
-.rail-item::before { content: ''; position: absolute; left: 2px; top: 50%; width: 3px; height: 18px; border-radius: 99px; background: var(--accent); transform: translateY(-50%) scaleY(0); opacity: 0; transition: transform var(--motion), opacity var(--motion); }
-.rail-item:hover:not(:disabled) { background: var(--surface); color: var(--text); }
+.rail-item { position: relative; z-index: 1; display: flex; align-items: center; gap: 14px; min-height: 42px; padding: 0 12px; border-radius: var(--radius-control); color: var(--text-secondary); font-weight: 500; text-align: left; transition: background-color var(--motion), color var(--motion), transform var(--motion-fast); }
+.rail-item:hover:not(:disabled) { background: rgba(255, 255, 255, .04); color: var(--text); }
 .rail-item:active:not(:disabled) { transform: scale(.97); }
-.rail-item[aria-current] { background: var(--raised); color: var(--text); }
-.rail-item[aria-current]::before { transform: translateY(-50%) scaleY(1); opacity: 1; }
-.rail-item > svg { transition: transform var(--motion-fast); }
-.rail-item:hover:not(:disabled) > svg { transform: scale(1.06); }
+.rail-item[aria-current] { color: var(--text); }
+.rail-item > svg { transition: transform 240ms var(--ease-liquid); }
+.rail-item:hover:not(:disabled) > svg { transform: scale(1.08); }
 .rail-item:focus-visible { outline-offset: -2px; }
 .rail-item:disabled { opacity: .5; }
 .rail-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.6; }
@@ -53,7 +66,7 @@ const updateLabel = computed(() => ({
 @media (max-width: 1100px) {
   .rail-item { justify-content: center; padding: 0; }
   /* Collapsed labels become tooltips; they stay in the accessibility tree. */
-  .rail-item > span { position: absolute; left: calc(100% + 12px); max-width: 260px; padding: 5px 10px; border-radius: var(--radius-control); background: var(--hover); box-shadow: var(--shadow-float); color: var(--text); opacity: 0; transform: translateX(-4px); pointer-events: none; transition: opacity var(--motion), transform var(--motion); }
+  .rail-item > span { position: absolute; left: calc(100% + 12px); max-width: 260px; padding: 5px 10px; border-radius: var(--radius-control); background: var(--hover); box-shadow: var(--shadow-float); color: var(--text); opacity: 0; transform: translateX(-6px); pointer-events: none; transition: opacity 240ms var(--ease-liquid), transform 240ms var(--ease-liquid); }
   .rail-item:hover > span, .rail-item:focus-visible > span { opacity: 1; transform: none; }
   .rail > progress { margin: 0 6px 6px; }
 }

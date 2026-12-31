@@ -26,6 +26,7 @@ const emit = defineEmits<{
   (event: 'install', payload: { versionId: string; name: string; group: string }): void;
 }>();
 
+const dialogRef = ref<InstanceType<typeof AppDialog>>();
 const versionId = ref('');
 const versionQuery = ref('');
 const name = ref('');
@@ -112,6 +113,7 @@ function onMediaError(url: string) {
 function install() {
   if (!versionId.value || !props.enabled) return;
   emit('install', { versionId: versionId.value, name: name.value.trim() || props.pack.name, group: group.value.trim() });
+  dialogRef.value?.close();
 }
 
 watch(() => props.pack.id, () => {
@@ -131,7 +133,7 @@ watch(() => props.versions, list => {
 </script>
 
 <template>
-  <AppDialog class="pack-modal" size="large" :title="pack.name" :t="t" @close="emit('close')">
+  <AppDialog ref="dialogRef" class="pack-modal" size="large" :title="pack.name" :t="t" @close="emit('close')">
     <template #header>
       <div class="pack-modal-head">
         <img class="pack-modal-icon" :src="iconSrc" width="44" height="44" alt="" @error="failedIcon = true" />
@@ -156,18 +158,20 @@ watch(() => props.versions, list => {
 
         <section v-else-if="activeMedia" class="pack-media" :aria-label="t('gallery')">
           <div class="pack-media-stage">
-            <div :key="activeMediaKey" class="pack-media-slide" :class="`from-${mediaDirection}`">
-              <template v-if="activeMedia.kind === 'video'">
-                <img v-if="activeMedia.url && !failedMedia.has(activeMedia.url)" class="pack-media-img is-video-thumb" :src="activeMedia.url" :alt="activeMedia.title || t('video')" @error="onMediaError(activeMedia.url)" />
-                <div v-else class="pack-video-blank" aria-hidden="true"></div>
-                <a v-if="activeMedia.videoUrl" class="pack-video-cta" :href="activeMedia.videoUrl" target="_blank" rel="noopener noreferrer">
-                  <span class="pack-video-play"><Icon name="play" :size="20" /></span>
-                  <span>{{ t('watchVideo') }}</span>
-                  <Icon name="external" :size="14" />
-                </a>
-              </template>
-              <img v-else class="pack-media-img" :src="activeMedia.url" :alt="activeMedia.title || pack.name" @error="onMediaError(activeMedia.url)" />
-            </div>
+            <Transition :name="mediaDirection === 'next' ? 'media-next' : 'media-prev'">
+              <div :key="activeMediaKey" class="pack-media-slide">
+                <template v-if="activeMedia.kind === 'video'">
+                  <img v-if="activeMedia.url && !failedMedia.has(activeMedia.url)" class="pack-media-img is-video-thumb" :src="activeMedia.url" :alt="activeMedia.title || t('video')" @error="onMediaError(activeMedia.url)" />
+                  <div v-else class="pack-video-blank" aria-hidden="true"></div>
+                  <a v-if="activeMedia.videoUrl" class="pack-video-cta" :href="activeMedia.videoUrl" target="_blank" rel="noopener noreferrer">
+                    <span class="pack-video-play"><Icon name="play" :size="20" /></span>
+                    <span>{{ t('watchVideo') }}</span>
+                    <Icon name="external" :size="14" />
+                  </a>
+                </template>
+                <img v-else class="pack-media-img" :src="activeMedia.url" :alt="activeMedia.title || pack.name" @error="onMediaError(activeMedia.url)" />
+              </div>
+            </Transition>
 
             <template v-if="media.length > 1">
               <button type="button" class="pack-media-nav is-prev" :aria-label="t('mediaPrev')" @click="stepMedia(-1)"><Icon name="left" :size="18" /></button>
@@ -302,44 +306,48 @@ watch(() => props.versions, list => {
 
 .pack-modal-split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; flex: 1; min-height: 0; overflow: hidden; }
 
-.pack-modal-showcase { overflow-y: auto; padding: 20px 24px 28px; display: flex; flex-direction: column; gap: 22px; min-height: 0; overscroll-behavior: contain; }
+.pack-modal-showcase { overflow-y: auto; padding: 20px 24px 28px; display: flex; flex-direction: column; gap: 22px; min-height: 0; overscroll-behavior: contain; animation: awake-panel-in 340ms var(--ease-liquid); }
 
 .pack-media { display: flex; flex-direction: column; gap: 10px; }
 .pack-media-stage { position: relative; aspect-ratio: 16 / 9; width: 100%; border-radius: var(--radius-card); overflow: hidden; background: var(--rail); border: 1px solid var(--hairline); display: grid; place-items: center; }
 .pack-media-skeleton { background: linear-gradient(90deg, var(--rail) 25%, var(--raised) 50%, var(--rail) 75%); background-size: 200% 100%; animation: awake-shimmer 1.4s ease-in-out infinite; }
-.pack-media-slide { position: relative; width: 100%; height: 100%; display: grid; place-items: center; }
-.pack-media-slide.from-next { animation: media-slide-next 220ms var(--ease-out); }
-.pack-media-slide.from-prev { animation: media-slide-prev 220ms var(--ease-out); }
+.pack-media-slide { position: absolute; inset: 0; display: grid; place-items: center; }
+.media-next-enter-active, .media-prev-enter-active { transition: opacity 380ms var(--ease-liquid), transform 400ms var(--ease-liquid); }
+.media-next-leave-active, .media-prev-leave-active { transition: opacity 320ms var(--ease-out-soft), transform 340ms var(--ease-out-soft); pointer-events: none; }
+.media-next-enter-from { opacity: 0; transform: translateX(36px) scale(1.02); }
+.media-next-leave-to { opacity: 0; transform: translateX(-28px) scale(.97); }
+.media-prev-enter-from { opacity: 0; transform: translateX(-36px) scale(1.02); }
+.media-prev-leave-to { opacity: 0; transform: translateX(28px) scale(.97); }
 .pack-media-img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .pack-media-img.is-video-thumb { object-fit: cover; filter: brightness(0.75); }
 .pack-video-blank { width: 100%; height: 100%; background: var(--rail); }
-.pack-video-cta { position: absolute; display: inline-flex; align-items: center; gap: 10px; padding: 10px 18px; border-radius: 999px; background: var(--over-art); color: var(--text); font-weight: 600; text-decoration: none; border: 1px solid rgba(255, 255, 255, .18); transition: transform var(--motion-fast), background-color var(--motion); }
-.pack-video-cta:hover { transform: scale(1.04); background: rgba(11, 12, 14, .95); }
+.pack-video-cta { position: absolute; display: inline-flex; align-items: center; gap: 10px; padding: 10px 18px; border-radius: 999px; background: rgba(11, 12, 14, .78); backdrop-filter: blur(8px); color: var(--text); font-weight: 600; text-decoration: none; border: 1px solid rgba(255, 255, 255, .18); transition: transform 280ms var(--ease-liquid), background-color var(--motion), box-shadow var(--motion); }
+.pack-video-cta:hover { transform: scale(1.06); background: rgba(11, 12, 14, .92); box-shadow: 0 8px 24px rgba(0, 0, 0, .38); }
 .pack-video-cta:active { transform: scale(.97); }
 .pack-video-play { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); }
-.pack-media-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; background: var(--over-art); color: var(--text); border: 1px solid rgba(255, 255, 255, .14); transition: background-color var(--motion), transform var(--motion-fast); }
-.pack-media-nav:hover { background: rgba(11, 12, 14, .95); transform: translateY(-50%) scale(1.08); }
+.pack-media-nav { position: absolute; z-index: 2; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; background: rgba(11, 12, 14, .72); backdrop-filter: blur(8px); color: var(--text); border: 1px solid rgba(255, 255, 255, .14); transition: background-color var(--motion), transform 260ms var(--ease-liquid); }
+.pack-media-nav:hover { background: rgba(11, 12, 14, .92); transform: translateY(-50%) scale(1.1); }
 .pack-media-nav:active { transform: translateY(-50%) scale(.94); }
 .pack-media-nav.is-prev { left: 10px; }
 .pack-media-nav.is-next { right: 10px; }
-.pack-media-counter { position: absolute; right: 10px; bottom: 10px; padding: 3px 9px; border-radius: 999px; background: var(--over-art); color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
+.pack-media-counter { position: absolute; z-index: 2; right: 10px; bottom: 10px; padding: 3px 9px; border-radius: 999px; background: rgba(11, 12, 14, .72); backdrop-filter: blur(8px); color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
 .pack-media-caption { margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
 .pack-media-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
-.pack-thumb { position: relative; flex: 0 0 88px; height: 50px; border-radius: var(--radius-control); overflow: hidden; border: 2px solid transparent; background: var(--rail); padding: 0; opacity: 0.72; transition: opacity var(--motion), border-color var(--motion), transform var(--motion-fast); }
+.pack-thumb { position: relative; flex: 0 0 88px; height: 50px; border-radius: var(--radius-control); overflow: hidden; border: 2px solid transparent; background: var(--rail); padding: 0; opacity: 0.72; transition: opacity var(--motion), border-color var(--motion), transform 260ms var(--ease-liquid), box-shadow var(--motion); }
 .pack-thumb:hover { opacity: 1; transform: translateY(-2px); }
 .pack-thumb:active { transform: scale(.96); }
-.pack-thumb.is-active { opacity: 1; border-color: var(--accent); }
+.pack-thumb.is-active { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(61, 180, 255, .28); }
 .pack-thumb > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pack-thumb-fallback { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-muted); }
 .pack-thumb-badge { position: absolute; right: 4px; bottom: 4px; width: 18px; height: 18px; border-radius: 999px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); }
 
-.pack-overview { display: flex; flex-direction: column; gap: 10px; animation: awake-panel-in 220ms var(--ease-out); }
+.pack-overview { display: flex; flex-direction: column; gap: 10px; animation: awake-panel-in 340ms var(--ease-liquid); }
 .pack-overview > h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); padding-bottom: 6px; border-bottom: 1px solid var(--hairline); }
 .pack-block-heading { margin: 8px 0 0; font-size: 15px; font-weight: 600; color: var(--text); }
 .pack-block-para { margin: 0; font-size: 14px; line-height: 1.6; color: var(--text-secondary); overflow-wrap: anywhere; }
 .pack-block-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; line-height: 1.55; color: var(--text-secondary); overflow-wrap: anywhere; }
 
-.pack-modal-rail { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--hairline); background: var(--background); }
+.pack-modal-rail { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--hairline); background: var(--background); animation: awake-panel-in 380ms var(--ease-liquid); }
 .pack-rail-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 16px 10px; flex-shrink: 0; }
 .pack-rail-header > h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .pack-rail-count { font-size: 12px; color: var(--text-muted); background: var(--raised); padding: 1px 8px; border-radius: 999px; font-variant-numeric: tabular-nums; }
@@ -348,10 +356,10 @@ watch(() => props.versions, list => {
 .pack-version-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 12px; overscroll-behavior: contain; }
 .pack-version-empty, .pack-version-error { padding: 12px 4px; display: grid; gap: 10px; justify-items: start; }
 .pack-version-list { display: grid; gap: 4px; }
-.pack-version-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; width: 100%; padding: 9px 10px; border-radius: var(--radius-control); border: 1px solid transparent; background: transparent; text-align: left; color: var(--text); transition: background-color var(--motion), border-color var(--motion), transform var(--motion-fast); }
+.pack-version-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; width: 100%; padding: 9px 10px; border-radius: var(--radius-control); border: 1px solid transparent; background: transparent; text-align: left; color: var(--text); transition: background-color var(--motion), border-color var(--motion), box-shadow var(--motion), transform var(--motion-fast); }
 .pack-version-row:hover { background: var(--surface); }
 .pack-version-row:active { transform: scale(.985); }
-.pack-version-row.is-selected { background: var(--raised); border-color: var(--accent); }
+.pack-version-row.is-selected { background: var(--raised); border-color: rgba(61, 180, 255, .42); box-shadow: inset 3px 0 0 var(--accent); }
 .pack-version-main { min-width: 0; display: grid; gap: 3px; flex: 1; }
 .pack-version-name { font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .pack-version-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--text-muted); line-height: 1.45; }
@@ -365,9 +373,6 @@ watch(() => props.versions, list => {
 .pack-rail-form .field-label { font-size: 12px; gap: 4px; color: var(--text-secondary); }
 .pack-rail-form .field { height: 34px; font-size: 13px; }
 .pack-install { width: 100%; justify-content: center; margin-top: 2px; }
-
-@keyframes media-slide-next { from { opacity: 0; transform: translateX(18px) scale(.99); } to { opacity: 1; transform: none; } }
-@keyframes media-slide-prev { from { opacity: 0; transform: translateX(-18px) scale(.99); } to { opacity: 1; transform: none; } }
 
 @media (max-width: 820px) {
   .pack-modal-split { grid-template-columns: 1fr; overflow-y: auto; }

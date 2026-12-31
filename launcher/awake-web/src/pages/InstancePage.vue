@@ -52,7 +52,7 @@ function openMenu(event: MouseEvent) {
   emit('menu', { x: bounds.left, y: bounds.bottom + 4, top: bounds.top - 4 }, button);
 }
 defineExpose({
-  leave: (proceed: () => void) => editor.value ? editor.value.leave(proceed) : proceed(),
+  leave: (proceed: () => void) => editor.value ? editor.value.leave(() => { editor.value?.suspend(); proceed(); }) : proceed(),
   idle: () => editor.value?.idle() ?? true,
   show: (section: string) => editor.value?.show(section),
 });
@@ -92,7 +92,8 @@ defineExpose({
 
 <style scoped>
 .hero { position: relative; display: flex; flex-direction: column; justify-content: flex-end; height: clamp(176px, 36vh, 340px); overflow: hidden; background: var(--surface); }
-.hero-image { position: absolute; inset: 0; object-position: 50% 45%; }
+.hero-image { position: absolute; inset: 0; object-position: 50% 45%; animation: hero-settle 420ms var(--ease-liquid); }
+@keyframes hero-settle { from { transform: scale(1.045); } to { transform: none; } }
 .hero-scrim { position: absolute; inset: 0; background: linear-gradient(0deg, var(--background), rgba(15, 17, 19, .82) 32%, rgba(15, 17, 19, .12) 78%); }
 .hero-button { position: absolute; top: 16px; display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 12px; border-radius: var(--radius-control); background: var(--over-art); font-weight: 500; transition: background-color var(--motion), transform var(--motion-fast), opacity var(--motion); }
 .hero-button:hover:not(:disabled) { background: #000; }
@@ -101,14 +102,14 @@ defineExpose({
 .back-button { left: calc(var(--page-gutter) - 4px); }
 .hero-cover { position: absolute; top: 16px; right: var(--page-gutter-end); display: flex; gap: 8px; }
 .hero-cover > .hero-button { position: static; }
-.hero-body { position: relative; display: flex; align-items: flex-end; gap: 18px; padding: 0 var(--page-gutter-end) 20px var(--page-gutter); animation: awake-page-in 240ms var(--ease-out); }
+.hero-body { position: relative; display: flex; align-items: flex-end; gap: 18px; padding: 0 var(--page-gutter-end) 20px var(--page-gutter); animation: awake-page-in 340ms var(--ease-liquid); }
 .hero-copy { flex: 1; min-width: 0; }
 .hero-copy > h1 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .hero-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; margin-top: 4px; color: var(--text-secondary); }
 .hero-actions { display: flex; gap: 8px; }
 .hero-actions > #play { min-width: 128px; }
 .hero-square { width: 44px; padding: 0; }
-.instance-body { padding: 20px var(--page-gutter-end) 0 var(--page-gutter); animation: awake-panel-in 260ms var(--ease-out); }
+.instance-body { padding: 20px var(--page-gutter-end) 0 var(--page-gutter); animation: awake-panel-in 380ms var(--ease-liquid); }
 .instance-hint { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
 .cover-error { margin-bottom: 16px; }
 @media (max-width: 1100px), (max-height: 640px) {

@@ -64,7 +64,7 @@ onUnmounted(() => observer.disconnect());
 .tab:hover { color: var(--text); }
 .tab:active { transform: scale(.97); }
 .tab[aria-selected='true'] { color: var(--text); }
-.tab-indicator { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); pointer-events: none; transition: transform var(--motion), width var(--motion), opacity var(--motion-fast); }
+.tab-indicator { position: absolute; left: 0; bottom: 0; height: 2.5px; border-radius: 99px; background: var(--accent); box-shadow: 0 0 10px rgba(61, 180, 255, .45); pointer-events: none; transition: transform var(--motion-fluid), width var(--motion-fluid), opacity var(--motion-fast); }
 .tab:focus-visible { outline-offset: -2px; border-radius: 4px; }
 .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.6; }
 .tab-count { color: var(--text-muted); font-size: 12px; font-weight: 400; }

@@ -29,13 +29,13 @@ button:disabled { cursor: default; }
 .button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 6px 14px;
   border-radius: var(--radius-control); background: var(--raised); color: var(--text); font-weight: 500; line-height: 1.4; text-align: center; text-decoration: none;
-  transition: background-color var(--motion), color var(--motion), border-color var(--motion), transform var(--motion-fast), opacity var(--motion);
+  transition: background-color var(--motion), color var(--motion), border-color var(--motion), transform var(--motion-fast), box-shadow var(--motion), opacity var(--motion);
 }
 .button:hover:not(:disabled) { background: var(--hover); }
-.button:active:not(:disabled) { transform: scale(.97); }
+.button:active:not(:disabled) { transform: scale(.965); }
 .button:disabled { opacity: .45; }
 .button-primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.button-primary:hover:not(:disabled) { background: var(--accent-hover); }
+.button-primary:hover:not(:disabled) { background: var(--accent-hover); box-shadow: 0 4px 16px rgba(61, 180, 255, .28); }
 .button-primary:disabled { background: var(--raised); color: var(--text); font-weight: 500; }
 .button-quiet { background: transparent; color: var(--text-secondary); }
 .button-quiet:hover:not(:disabled) { background: var(--raised); color: var(--text); }
@@ -54,10 +54,10 @@ button:disabled { cursor: default; }
 
 /* Two or three exclusive choices that belong together. */
 .segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surface); }
-.segmented > button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 34px; min-height: 32px; padding: 4px 9px; border-radius: var(--radius-control); color: var(--text-secondary); font-weight: 500; transition: background-color var(--motion), color var(--motion), transform var(--motion-fast); }
+.segmented > button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 34px; min-height: 32px; padding: 4px 9px; border-radius: var(--radius-control); color: var(--text-secondary); font-weight: 500; transition: background-color var(--motion), color var(--motion), transform var(--motion-fast), box-shadow var(--motion); }
 .segmented > button:hover:not(:disabled) { color: var(--text); }
 .segmented > button:active:not(:disabled) { transform: scale(.96); }
-.segmented > button[aria-pressed='true'], .segmented > button[aria-selected='true'] { background: var(--hover); color: var(--text); }
+.segmented > button[aria-pressed='true'], .segmented > button[aria-selected='true'] { background: var(--hover); color: var(--text); box-shadow: 0 1px 6px rgba(0, 0, 0, .28); }
 .segmented > button:disabled { opacity: .45; }
 
 /* Fields */
@@ -105,9 +105,10 @@ details > summary { cursor: pointer; color: var(--text-secondary); }
 details > summary:hover { color: var(--text); }
 details pre { margin-top: 8px; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 Consolas, 'Cascadia Mono', monospace; color: var(--text-secondary); }
 
-@keyframes awake-page-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-@keyframes awake-panel-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@keyframes awake-pop-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes awake-page-in { from { opacity: 0; transform: translateY(14px) scale(.993); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes awake-page-out { from { opacity: 1; transform: none; filter: none; } to { opacity: 0; transform: translateY(-6px) scale(.994); filter: blur(3px); } }
+@keyframes awake-panel-in { from { opacity: 0; transform: translateY(10px); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes awake-pop-in { from { opacity: 0; transform: scale(.95); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
 @keyframes awake-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 
 .reduced-motion *, .reduced-motion *::before, .reduced-motion *::after { transition: none !important; animation: none !important; }
