@@ -255,8 +255,8 @@ onUnmounted(() => { window.removeEventListener('keydown', keydown); clearTimeout
 .shell { display: flex; height: 100%; }
 .page-area { position: relative; flex: 1; min-width: 0; height: 100%; overflow: hidden; outline: none; }
 .page-scroll { height: 100%; overflow: hidden auto; scrollbar-gutter: stable; }
-.page-enter-active { animation: awake-page-in 380ms var(--ease-liquid); }
-.page-leave-active { position: absolute; inset: 0; z-index: 1; pointer-events: none; animation: awake-page-out 220ms var(--ease-out-soft) forwards; }
+.page-enter-active { position: relative; z-index: 2; animation: awake-page-in 340ms var(--ease-liquid); }
+.page-leave-active { position: absolute; inset: 0; z-index: 1; pointer-events: none; animation: awake-page-out 200ms var(--ease-out-soft) forwards; }
 .skip-link { position: absolute; top: 8px; left: 8px; z-index: 50; padding: 8px 14px; border-radius: var(--radius-control); background: var(--accent); color: var(--accent-ink); font-weight: 600; text-decoration: none; transform: translateY(-60px); }
 .skip-link:focus { transform: none; }
 .connection-error { display: grid; align-content: center; justify-items: start; gap: 10px; max-width: 560px; height: 100%; margin: 0 auto; padding: 24px; overflow: auto; }

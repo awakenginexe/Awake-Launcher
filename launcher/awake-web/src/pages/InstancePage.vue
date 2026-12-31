@@ -102,14 +102,14 @@ defineExpose({
 .back-button { left: calc(var(--page-gutter) - 4px); }
 .hero-cover { position: absolute; top: 16px; right: var(--page-gutter-end); display: flex; gap: 8px; }
 .hero-cover > .hero-button { position: static; }
-.hero-body { position: relative; display: flex; align-items: flex-end; gap: 18px; padding: 0 var(--page-gutter-end) 20px var(--page-gutter); animation: awake-page-in 340ms var(--ease-liquid); }
+.hero-body { position: relative; display: flex; align-items: flex-end; gap: 18px; padding: 0 var(--page-gutter-end) 20px var(--page-gutter); }
 .hero-copy { flex: 1; min-width: 0; }
 .hero-copy > h1 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .hero-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; margin-top: 4px; color: var(--text-secondary); }
 .hero-actions { display: flex; gap: 8px; }
 .hero-actions > #play { min-width: 128px; }
 .hero-square { width: 44px; padding: 0; }
-.instance-body { padding: 20px var(--page-gutter-end) 0 var(--page-gutter); animation: awake-panel-in 380ms var(--ease-liquid); }
+.instance-body { padding: 20px var(--page-gutter-end) 0 var(--page-gutter); }
 .instance-hint { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
 .cover-error { margin-bottom: 16px; }
 @media (max-width: 1100px), (max-height: 640px) {
