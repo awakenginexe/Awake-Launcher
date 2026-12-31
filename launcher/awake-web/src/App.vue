@@ -198,21 +198,31 @@ onUnmounted(() => { window.removeEventListener('keydown', keydown); clearTimeout
           <details><summary>{{ t('technicalDetails') }}</summary><pre>{{ failure.detail }}</pre></details>
         </div>
         <template v-else>
-          <div v-show="page === 'library'" ref="libraryScroll" class="page-scroll">
-            <LibraryPage ref="library" :instances="state.instances" :sort="state.sortMode" :compact="state.compact" :locale="state.locale" :total-playtime="totalPlaytime" :loading="status === 'loading'" :enabled="enabled" :t="t" @open="openInstance" @play="play" @stop="stop" @pin="togglePin" @menu="openMenu" @sort="sort => preference('sortMode', sort)" @compact="value => preference('compact', value)" @create="tab => createTab = tab" @discover="go('discover')" />
-          </div>
-          <div v-if="page === 'instance' && openedInstance" class="page-scroll">
-            <InstancePage ref="instancePage" :key="openId" :instance="openedInstance" :initial-section="openSection" :change="editorChange" :locale="state.locale" :busy="busy" :enabled="enabled" :total-memory-mb="state.totalMemoryMb" :t="t" :details="instanceDetails" :command="instanceCommand" :minecraft-versions="minecraftVersions" :java-service="javaService" :mod-service="modService" :pack-service="packService" :cover-service="coverService" @back="go('library')" @play="play(openId)" @stop="stop(openId)" @folder="action('folder', openId)" @menu="(anchor, invoker) => openMenu(openedInstance!, anchor, invoker)" />
-          </div>
-          <div v-if="visited.has('discover')" v-show="page === 'discover'" class="page-scroll">
-            <DiscoverPage :groups="groups" :enabled="enabled" :locale="state.locale" :search-packs="searchPacks" :pack-versions="packVersions" :pack-details="packDetails" :t="t" @install="payload => action('installPack', JSON.stringify(payload))" />
-          </div>
-          <div v-if="page === 'skins'" class="page-scroll">
-            <SkinsPage :accounts="state.accounts" :account-id="skinAccount" :service="skinService" :report="skinFailed" :t="t" @account="id => skinAccountId = id" @accounts="openAccounts" />
-          </div>
-          <div v-if="page === 'settings'" class="page-scroll">
-            <SettingsPage v-model:tab="settingsTab" :settings="state.launcherSettings" :updates="state.updates" :busy="busy" :enabled="enabled" :total-memory-mb="state.totalMemoryMb" :compact="state.compact" :reduced-motion="state.reducedMotion" :system-motion="systemMotion" :locale="state.locale" :gpu-service="gpuService" :java-service="javaService" :t="t" @update-pref="preference" @action="name => action(name)" @download-update="updateService.openDownload" @automatic-updates="updateService.setAutomatic" />
-          </div>
+          <Transition name="page">
+            <div v-show="page === 'library'" ref="libraryScroll" class="page-scroll">
+              <LibraryPage ref="library" :instances="state.instances" :sort="state.sortMode" :compact="state.compact" :locale="state.locale" :total-playtime="totalPlaytime" :loading="status === 'loading'" :enabled="enabled" :t="t" @open="openInstance" @play="play" @stop="stop" @pin="togglePin" @menu="openMenu" @sort="sort => preference('sortMode', sort)" @compact="value => preference('compact', value)" @create="tab => createTab = tab" @discover="go('discover')" />
+            </div>
+          </Transition>
+          <Transition name="page">
+            <div v-if="page === 'instance' && openedInstance" class="page-scroll">
+              <InstancePage ref="instancePage" :key="openId" :instance="openedInstance" :initial-section="openSection" :change="editorChange" :locale="state.locale" :busy="busy" :enabled="enabled" :total-memory-mb="state.totalMemoryMb" :t="t" :details="instanceDetails" :command="instanceCommand" :minecraft-versions="minecraftVersions" :java-service="javaService" :mod-service="modService" :pack-service="packService" :cover-service="coverService" @back="go('library')" @play="play(openId)" @stop="stop(openId)" @folder="action('folder', openId)" @menu="(anchor, invoker) => openMenu(openedInstance!, anchor, invoker)" />
+            </div>
+          </Transition>
+          <Transition name="page">
+            <div v-if="visited.has('discover')" v-show="page === 'discover'" class="page-scroll">
+              <DiscoverPage :groups="groups" :enabled="enabled" :locale="state.locale" :search-packs="searchPacks" :pack-versions="packVersions" :pack-details="packDetails" :t="t" @install="payload => action('installPack', JSON.stringify(payload))" />
+            </div>
+          </Transition>
+          <Transition name="page">
+            <div v-if="page === 'skins'" class="page-scroll">
+              <SkinsPage :accounts="state.accounts" :account-id="skinAccount" :service="skinService" :report="skinFailed" :t="t" @account="id => skinAccountId = id" @accounts="openAccounts" />
+            </div>
+          </Transition>
+          <Transition name="page">
+            <div v-if="page === 'settings'" class="page-scroll">
+              <SettingsPage v-model:tab="settingsTab" :settings="state.launcherSettings" :updates="state.updates" :busy="busy" :enabled="enabled" :total-memory-mb="state.totalMemoryMb" :compact="state.compact" :reduced-motion="state.reducedMotion" :system-motion="systemMotion" :locale="state.locale" :gpu-service="gpuService" :java-service="javaService" :t="t" @update-pref="preference" @action="name => action(name)" @download-update="updateService.openDownload" @automatic-updates="updateService.setAutomatic" />
+            </div>
+          </Transition>
         </template>
       </div>
       <ActionMenu v-if="menu && menuInstance" :key="menu.id" :label="menuInstance.name" :items="menuItems" :anchor="menu.anchor" @select="runMenu" @close="closeMenu" />
@@ -243,8 +253,10 @@ onUnmounted(() => { window.removeEventListener('keydown', keydown); clearTimeout
 <style>
 .launcher { height: 100%; }
 .shell { display: flex; height: 100%; }
-.page-area { flex: 1; min-width: 0; height: 100%; outline: none; }
+.page-area { position: relative; flex: 1; min-width: 0; height: 100%; overflow: hidden; outline: none; }
 .page-scroll { height: 100%; overflow: hidden auto; scrollbar-gutter: stable; }
+.page-enter-active { animation: awake-page-in 220ms var(--ease-out); }
+.page-leave-active { display: none; }
 .skip-link { position: absolute; top: 8px; left: 8px; z-index: 50; padding: 8px 14px; border-radius: var(--radius-control); background: var(--accent); color: var(--accent-ink); font-weight: 600; text-decoration: none; transform: translateY(-60px); }
 .skip-link:focus { transform: none; }
 .connection-error { display: grid; align-content: center; justify-items: start; gap: 10px; max-width: 560px; height: 100%; margin: 0 auto; padding: 24px; overflow: auto; }
@@ -252,12 +264,12 @@ onUnmounted(() => { window.removeEventListener('keydown', keydown); clearTimeout
 .connection-error > details { width: 100%; }
 .native-dialog-shade { position: fixed; inset: 0; z-index: 45; background: rgba(0, 0, 0, .6); }
 .notices { position: fixed; right: 20px; bottom: 20px; z-index: 50; display: grid; gap: 10px; width: min(360px, calc(100vw - 40px)); pointer-events: none; }
-.notice { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--raised); box-shadow: var(--shadow-float); pointer-events: auto; animation: notice-in 160ms ease-out; }
+.notice { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--raised); box-shadow: var(--shadow-float); pointer-events: auto; animation: notice-in 220ms var(--ease-out); }
 .notice > strong { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .notice > p { color: var(--text-secondary); overflow-wrap: anywhere; }
 .notice > .busy-bar { margin-top: 6px; }
 .operation-error > strong > svg { color: var(--danger); }
 .notice-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .notice-actions > .retry-error { background: var(--hover); }
-@keyframes notice-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes notice-in { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
 </style>

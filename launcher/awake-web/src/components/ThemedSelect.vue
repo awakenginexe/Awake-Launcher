@@ -8,13 +8,15 @@ const emit = defineEmits<{ (event: 'update:modelValue', value: string): void }>(
 const trigger = ref<HTMLButtonElement>();
 const menu = ref<HTMLElement>();
 const open = ref(false);
+const placed = ref(false);
 const active = ref(0);
 const position = ref<Record<string, string>>({ visibility: 'hidden' });
 const selected = computed(() => props.options.find(option => option.value === props.modelValue));
-function close() { open.value = false; }
+function close() { open.value = false; placed.value = false; }
 async function show(index = props.options.findIndex(option => option.value === props.modelValue)) {
   if (props.disabled || !props.options.length) return;
   active.value = Math.max(0, index);
+  placed.value = false;
   position.value = { visibility: 'hidden' };
   open.value = true;
   await nextTick();
@@ -36,6 +38,7 @@ async function placeMenu() {
     top: `${upward ? rect.top - height - 6 : rect.bottom + 6}px`,
     width: `${width}px`, maxHeight: `${height}px`,
   };
+  placed.value = true;
 }
 function choose(index: number) {
   const option = props.options[index];
@@ -94,7 +97,7 @@ onUnmounted(() => {
     <Icon name="down" :size="14" />
   </button>
   <Teleport to="body">
-    <div v-if="open" :id="`${id}-listbox`" ref="menu" class="select-menu" :style="position" role="listbox" :aria-label="label" @pointerdown.prevent>
+    <div v-if="open" :id="`${id}-listbox`" ref="menu" class="select-menu" :class="{ 'is-open': placed }" :style="position" role="listbox" :aria-label="label" @pointerdown.prevent>
       <div v-for="(option, index) in options" :id="`${id}-option-${index}`" :key="option.value" :data-value="option.value" class="select-option" role="option" :aria-selected="modelValue === option.value" :class="{ 'is-active': active === index }" @pointermove="active = index" @click="choose(index)">
         <span class="select-copy"><img v-if="option.imageUrl" :src="option.imageUrl" alt="" width="20" height="20" /><span>{{ option.label }}</span></span>
         <Icon v-if="modelValue === option.value" name="check" :size="14" />
@@ -105,13 +108,15 @@ onUnmounted(() => {
 
 <style>
 .select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
-.select-trigger > svg { color: var(--text-secondary); }
+.select-trigger > svg { color: var(--text-secondary); transition: transform var(--motion); }
+.select-trigger[aria-expanded='true'] > svg { transform: rotate(180deg); }
 .select-copy { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .select-copy > img { image-rendering: pixelated; border-radius: 3px; }
 .select-copy > span { min-width: 0; overflow-wrap: anywhere; }
 .select-trigger .select-copy > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.select-menu { position: fixed; z-index: 60; overflow-y: auto; padding: 6px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--raised); box-shadow: var(--shadow-float); }
-.select-option { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; padding: 5px 10px; border-radius: var(--radius-control); color: var(--text-secondary); cursor: pointer; }
+.select-menu { position: fixed; z-index: 60; overflow-y: auto; padding: 6px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--raised); box-shadow: var(--shadow-float); transform-origin: top center; }
+.select-menu.is-open { animation: awake-pop-in 140ms var(--ease-out); }
+.select-option { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; padding: 5px 10px; border-radius: var(--radius-control); color: var(--text-secondary); cursor: pointer; transition: background-color var(--motion-fast), color var(--motion-fast); }
 .select-option[aria-selected='true'] { color: var(--text); }
 .select-option.is-active { background: rgba(255, 255, 255, .08); color: var(--text); }
 @media (forced-colors: active) { .select-menu { border-color: CanvasText; } .select-option.is-active { forced-color-adjust: none; background: Highlight; color: HighlightText; } }

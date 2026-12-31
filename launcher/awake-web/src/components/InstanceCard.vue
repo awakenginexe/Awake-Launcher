@@ -43,8 +43,9 @@ const meta = computed(() => [
 
 <style scoped>
 /* The name button comes first in the document, so keyboard and screen reader order starts with the instance and not with its tools. */
-.instance-card { position: relative; display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 8px; border-radius: 14px; transition: background-color var(--motion); }
+.instance-card { position: relative; display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 8px; border-radius: 14px; transition: background-color var(--motion), transform var(--motion-fast); }
 .instance-card:hover, .instance-card:focus-within { background: var(--surface); }
+.instance-card:active { transform: scale(.988); }
 .instance-select { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 2px 4px; text-align: left; }
 .instance-select::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
 .instance-select:focus-visible { outline: none; }
@@ -55,15 +56,18 @@ const meta = computed(() => [
 .instance-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
 .instance-meta { display: block; overflow: hidden; color: var(--text-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .card-art { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-card); background: var(--raised); }
+.card-art :deep(.cover-image) { transition: transform 280ms var(--ease-out); }
+.instance-card:hover .card-art :deep(.cover-image), .instance-card:focus-within .card-art :deep(.cover-image) { transform: scale(1.045); }
 .is-broken .card-art :deep(.cover-image) { filter: grayscale(1); opacity: .45; }
 .card-status { position: absolute; top: 8px; left: 8px; background: var(--over-art); }
 .card-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
-.art-button { position: relative; z-index: 1; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-control); background: var(--over-art); color: var(--text); opacity: 0; transition: opacity var(--motion), background-color var(--motion); }
-.art-button:hover { background: #000; }
-.instance-card:hover .art-button, .instance-card:focus-within .art-button, .art-button.is-stop, .is-pinned .pin-toggle { opacity: 1; }
+.art-button { position: relative; z-index: 1; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-control); background: var(--over-art); color: var(--text); opacity: 0; transform: translateY(4px) scale(.92); transition: opacity var(--motion), transform var(--motion), background-color var(--motion-fast); }
+.art-button:hover { background: #000; transform: scale(1.06); }
+.art-button:active { transform: scale(.93); }
+.instance-card:hover .art-button, .instance-card:focus-within .art-button, .art-button.is-stop, .is-pinned .pin-toggle { opacity: 1; transform: none; }
 .pin-toggle { color: var(--text-secondary); }
 .pin-toggle[aria-pressed='true'] { color: var(--text); }
-.card-play { position: absolute; right: 8px; bottom: 8px; width: 40px; height: 40px; background: var(--accent); color: var(--accent-ink); }
+.card-play { position: absolute; right: 8px; bottom: 8px; width: 40px; height: 40px; background: var(--accent); color: var(--accent-ink); transform: translateY(8px) scale(.88); }
 .card-play:hover { background: var(--accent-hover); }
 .card-play.is-stop { background: var(--over-art); color: var(--danger); }
 .card-play.is-stop:hover { background: #000; }

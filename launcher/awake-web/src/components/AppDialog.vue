@@ -88,8 +88,8 @@ defineExpose({ focusFirst, contains: (element: Element | null) => Boolean(elemen
 </template>
 
 <style>
-.dialog-overlay { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, .6); animation: dialog-shade 140ms ease-out; }
-.dialog { display: flex; flex-direction: column; width: 100%; max-height: 100%; min-height: 0; border: 1px solid var(--hairline); border-radius: var(--radius-dialog); background: var(--surface); box-shadow: var(--shadow-float); animation: dialog-rise 160ms cubic-bezier(.2, 0, 0, 1); }
+.dialog-overlay { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, .6); backdrop-filter: blur(3px); animation: dialog-shade 180ms var(--ease-out); }
+.dialog { display: flex; flex-direction: column; width: 100%; max-height: 100%; min-height: 0; border: 1px solid var(--hairline); border-radius: var(--radius-dialog); background: var(--surface); box-shadow: var(--shadow-float); animation: dialog-rise 220ms var(--ease-out); }
 .dialog-small { max-width: 460px; }
 .dialog-medium { max-width: 620px; }
 .dialog-large { max-width: 1040px; height: min(760px, 100%); }
@@ -98,8 +98,8 @@ defineExpose({ focusFirst, contains: (element: Element | null) => Boolean(elemen
 .dialog-body { flex: 1; min-height: 0; padding: 4px 24px 24px; overflow: auto; overscroll-behavior: contain; }
 .dialog .segmented { background: var(--rail); }
 .dialog-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; flex-shrink: 0; padding: 14px 24px; border-top: 1px solid var(--hairline); }
-@keyframes dialog-shade { from { opacity: 0; } }
-@keyframes dialog-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes dialog-shade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dialog-rise { from { opacity: 0; transform: scale(.96) translateY(6px); } to { opacity: 1; transform: none; } }
 @media (max-height: 620px) { .dialog-overlay { padding: 12px; } }
 @media (forced-colors: active) { .dialog { border-color: CanvasText; } }
 </style>

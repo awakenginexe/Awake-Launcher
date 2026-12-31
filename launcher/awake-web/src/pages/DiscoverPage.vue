@@ -134,7 +134,7 @@ onUnmounted(() => { clearTimeout(timer); ++searchRevision; ++versionRevision; ++
       <p v-if="provider === 'ftb-app'" class="secondary discover-note">{{ t('ftbAppExplanation') }}</p>
       <EmptyState v-if="error && !packs.length" class="catalog-status" role="alert" :title="t('catalogLoadError')" :body="error === t('catalogLoadError') ? undefined : error"><button type="button" class="button" @click="load()">{{ t('retry') }}</button></EmptyState>
       <EmptyState v-else-if="!loading && !packs.length" class="catalog-status" :title="t('noPacks')" :body="query.trim() ? t('noResultsFor').replace('{query}', query.trim()) : undefined" />
-      <ul v-if="packs.length" class="pack-grid">
+      <ul v-if="packs.length" :key="provider" class="pack-grid">
         <li v-for="pack in packs" :key="pack.id">
           <button type="button" class="modpack-card" :data-id="pack.id" :aria-pressed="selected?.id === pack.id" @click="open(pack)">
             <img :src="iconOf(pack)" width="72" height="72" alt="" loading="lazy" decoding="async" @error="failedIcons.add(pack.icon)" />
@@ -175,17 +175,19 @@ onUnmounted(() => { clearTimeout(timer); ++searchRevision; ++versionRevision; ++
 .discover-providers { border-bottom: 1px solid var(--hairline); }
 .discover-results { padding-top: 16px; }
 .discover-note { margin-bottom: 12px; }
-.pack-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 6px; margin: 0 -12px; }
-.modpack-card { display: flex; align-items: flex-start; gap: 16px; width: 100%; height: 100%; padding: 12px; border-radius: var(--radius-card); text-align: left; content-visibility: auto; contain-intrinsic-size: auto 400px auto 112px; transition: background-color var(--motion); }
-.modpack-card:hover { background: var(--surface); }
+.pack-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 6px; margin: 0 -12px; animation: awake-panel-in 200ms var(--ease-out); }
+.modpack-card { display: flex; align-items: flex-start; gap: 16px; width: 100%; height: 100%; padding: 12px; border: 1px solid transparent; border-radius: var(--radius-card); text-align: left; content-visibility: auto; contain-intrinsic-size: auto 400px auto 112px; transition: background-color var(--motion), border-color var(--motion), transform var(--motion-fast); }
+.modpack-card:hover { background: var(--surface); border-color: var(--hairline); transform: translateY(-2px); }
+.modpack-card:active { transform: scale(.985); }
 .modpack-card[aria-pressed='true'] { background: var(--raised); }
 .modpack-card:focus-visible { outline-offset: -2px; }
-.modpack-card > img { border-radius: var(--radius-control); object-fit: cover; }
+.modpack-card > img { border-radius: var(--radius-control); object-fit: cover; transition: transform 240ms var(--ease-out); }
+.modpack-card:hover > img { transform: scale(1.05); }
 .pack-copy { min-width: 0; }
 .pack-copy > strong { display: block; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .pack-description { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text-secondary); font-size: 13px; }
 .pack-meta { display: block; margin-top: 4px; overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.pack-placeholder { height: 88px; margin: 6px 12px; border-radius: var(--radius-card); background: var(--surface); }
+.pack-placeholder { height: 88px; margin: 6px 12px; border-radius: var(--radius-card); background: linear-gradient(90deg, var(--surface) 25%, var(--raised) 50%, var(--surface) 75%); background-size: 200% 100%; animation: awake-shimmer 1.4s ease-in-out infinite; }
 .discover-more { display: grid; justify-items: center; gap: 10px; padding: 24px 0; }
 @media (max-width: 1100px) { .pack-search { width: 260px; } }
 @media (max-height: 640px) { .discover-top { padding-top: 14px; } }

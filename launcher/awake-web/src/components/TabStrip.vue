@@ -7,6 +7,7 @@ const props = defineProps<{ modelValue: string; items: { id: string; label: stri
 const emit = defineEmits<{ (event: 'update:modelValue', id: string): void }>();
 const strip = ref<HTMLElement>();
 const more = ref({ left: false, right: false });
+const indicator = ref({ left: 0, width: 0, visible: false });
 const observer = new ResizeObserver(measure);
 
 function measure() {
@@ -14,6 +15,12 @@ function measure() {
   if (!element) return;
   const left = element.scrollLeft > 1, right = element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
   if (left !== more.value.left || right !== more.value.right) more.value = { left, right };
+  const active = selectedTab();
+  if (active) {
+    indicator.value = { left: active.offsetLeft, width: active.offsetWidth, visible: true };
+  } else {
+    indicator.value = { left: 0, width: 0, visible: false };
+  }
 }
 function page(direction: number) { strip.value?.scrollBy({ left: direction * strip.value.clientWidth * .7 }); }
 function wheel(event: WheelEvent) {
@@ -30,7 +37,7 @@ function keydown(event: KeyboardEvent) {
   void nextTick(() => selectedTab()?.focus());
 }
 const selectedTab = () => strip.value?.querySelector<HTMLElement>('[aria-selected="true"]');
-watch(() => props.modelValue, () => void nextTick(() => selectedTab()?.scrollIntoView({ block: 'nearest', inline: 'nearest' })));
+watch(() => props.modelValue, () => void nextTick(() => { selectedTab()?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); measure(); }));
 watch(() => props.items, () => void nextTick(measure));
 onMounted(() => { observer.observe(strip.value!); measure(); });
 onUnmounted(() => observer.disconnect());
@@ -43,6 +50,7 @@ onUnmounted(() => observer.disconnect());
       <button v-for="item in items" :key="item.id" type="button" role="tab" class="tab" :data-tab="item.id" :aria-selected="modelValue === item.id" :aria-controls="panel" :tabindex="modelValue === item.id ? 0 : -1" :title="item.label" @click="emit('update:modelValue', item.id)">
         <img v-if="item.image" :src="item.image" width="16" height="16" alt="" /><span class="tab-label">{{ item.label }}</span><span v-if="item.count !== undefined" class="tab-count">{{ item.count }}</span>
       </button>
+      <span class="tab-indicator" aria-hidden="true" :style="{ transform: `translateX(${indicator.left}px)`, width: `${indicator.width}px`, opacity: indicator.visible ? 1 : 0 }"></span>
     </div>
     <button v-if="more.right" type="button" class="icon-button" tabindex="-1" aria-hidden="true" @click="page(1)"><Icon name="right" :size="14" /></button>
   </div>
@@ -51,13 +59,14 @@ onUnmounted(() => observer.disconnect());
 <style scoped>
 .tab-strip { display: flex; align-items: center; min-width: 0; }
 .tab-strip > .icon-button { width: 28px; height: 32px; }
-.tab-strip-items { display: flex; flex: 1; min-width: 0; gap: 24px; overflow-x: auto; scrollbar-width: none; }
-.tab { position: relative; display: flex; align-items: center; gap: 8px; flex-shrink: 0; max-width: 240px; height: 42px; color: var(--text-secondary); font-weight: 500; }
+.tab-strip-items { position: relative; display: flex; flex: 1; min-width: 0; gap: 24px; overflow-x: auto; scrollbar-width: none; }
+.tab { position: relative; display: flex; align-items: center; gap: 8px; flex-shrink: 0; max-width: 240px; height: 42px; color: var(--text-secondary); font-weight: 500; transition: color var(--motion), transform var(--motion-fast); }
 .tab:hover { color: var(--text); }
+.tab:active { transform: scale(.97); }
 .tab[aria-selected='true'] { color: var(--text); }
-.tab[aria-selected='true']::after { content: ''; position: absolute; inset: auto 0 0; height: 2px; background: var(--accent); }
+.tab-indicator { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); pointer-events: none; transition: transform var(--motion), width var(--motion), opacity var(--motion-fast); }
 .tab:focus-visible { outline-offset: -2px; border-radius: 4px; }
 .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.6; }
 .tab-count { color: var(--text-muted); font-size: 12px; font-weight: 400; }
-@media (forced-colors: active) { .tab[aria-selected='true']::after { background: Highlight; } }
+@media (forced-colors: active) { .tab-indicator { background: Highlight; } }
 </style>

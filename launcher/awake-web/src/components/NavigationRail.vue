@@ -33,9 +33,14 @@ const updateLabel = computed(() => ({
 <style scoped>
 .rail { position: relative; z-index: 10; display: flex; flex-direction: column; gap: 2px; width: var(--rail-width); flex-shrink: 0; padding: 14px 10px 12px; background: var(--rail); }
 .rail-space { flex: 1; }
-.rail-item { position: relative; display: flex; align-items: center; gap: 14px; min-height: 42px; padding: 0 12px; border-radius: var(--radius-control); color: var(--text-secondary); font-weight: 500; text-align: left; transition: background-color var(--motion), color var(--motion); }
+.rail-item { position: relative; display: flex; align-items: center; gap: 14px; min-height: 42px; padding: 0 12px; border-radius: var(--radius-control); color: var(--text-secondary); font-weight: 500; text-align: left; transition: background-color var(--motion), color var(--motion), transform var(--motion-fast); }
+.rail-item::before { content: ''; position: absolute; left: 2px; top: 50%; width: 3px; height: 18px; border-radius: 99px; background: var(--accent); transform: translateY(-50%) scaleY(0); opacity: 0; transition: transform var(--motion), opacity var(--motion); }
 .rail-item:hover:not(:disabled) { background: var(--surface); color: var(--text); }
+.rail-item:active:not(:disabled) { transform: scale(.97); }
 .rail-item[aria-current] { background: var(--raised); color: var(--text); }
+.rail-item[aria-current]::before { transform: translateY(-50%) scaleY(1); opacity: 1; }
+.rail-item > svg { transition: transform var(--motion-fast); }
+.rail-item:hover:not(:disabled) > svg { transform: scale(1.06); }
 .rail-item:focus-visible { outline-offset: -2px; }
 .rail-item:disabled { opacity: .5; }
 .rail-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.6; }
@@ -48,8 +53,8 @@ const updateLabel = computed(() => ({
 @media (max-width: 1100px) {
   .rail-item { justify-content: center; padding: 0; }
   /* Collapsed labels become tooltips; they stay in the accessibility tree. */
-  .rail-item > span { position: absolute; left: calc(100% + 12px); max-width: 260px; padding: 5px 10px; border-radius: var(--radius-control); background: var(--hover); box-shadow: var(--shadow-float); color: var(--text); opacity: 0; pointer-events: none; transition: opacity var(--motion); }
-  .rail-item:hover > span, .rail-item:focus-visible > span { opacity: 1; }
+  .rail-item > span { position: absolute; left: calc(100% + 12px); max-width: 260px; padding: 5px 10px; border-radius: var(--radius-control); background: var(--hover); box-shadow: var(--shadow-float); color: var(--text); opacity: 0; transform: translateX(-4px); pointer-events: none; transition: opacity var(--motion), transform var(--motion); }
+  .rail-item:hover > span, .rail-item:focus-visible > span { opacity: 1; transform: none; }
   .rail > progress { margin: 0 6px 6px; }
 }
 @media (max-height: 460px) { .rail-item { min-height: 36px; } }

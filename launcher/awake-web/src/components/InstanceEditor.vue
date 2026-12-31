@@ -399,9 +399,12 @@ defineExpose({ leave, idle, show: changeSection });
 <style>
 .editor { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 36px; scroll-margin-top: 0; }
 .editor-nav { position: sticky; top: 24px; align-self: start; display: grid; gap: 1px; max-height: calc(100vh - 48px); margin-left: -12px; overflow-y: auto; }
-.editor-tab { min-height: 32px; padding: 4px 12px; border-radius: var(--radius-control); color: var(--text-secondary); text-align: left; }
+.editor-tab { position: relative; min-height: 32px; padding: 4px 12px; border-radius: var(--radius-control); color: var(--text-secondary); text-align: left; transition: background-color var(--motion), color var(--motion), transform var(--motion-fast); }
+.editor-tab::before { content: ''; position: absolute; left: 2px; top: 50%; width: 3px; height: 16px; border-radius: 99px; background: var(--accent); transform: translateY(-50%) scaleY(0); opacity: 0; transition: transform var(--motion), opacity var(--motion); }
 .editor-tab:hover { color: var(--text); background: var(--surface); }
+.editor-tab:active { transform: scale(.98); }
 .editor-tab[aria-current] { background: var(--raised); color: var(--text); font-weight: 500; }
+.editor-tab[aria-current]::before { transform: translateY(-50%) scaleY(1); opacity: 1; }
 .editor-tab:focus-visible { outline-offset: -2px; }
 .editor-tab.separated { margin-top: 10px; }
 .editor-content { display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 1200px; padding-bottom: 32px; }
@@ -426,9 +429,9 @@ defineExpose({ leave, idle, show: changeSection });
 .editor-block > legend, .editor-block > h3 { margin: 0; font-size: 16px; font-weight: 600; }
 .editor-block > legend { margin-bottom: 14px; }
 .jvm-arguments { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 13px; }
-.editor-remove-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 16px; border-radius: var(--radius-control); background: var(--raised); }
+.editor-remove-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 16px; border-radius: var(--radius-control); background: var(--raised); animation: awake-panel-in 180ms var(--ease-out); }
 .editor-remove-confirm > p { flex: 1; min-width: 200px; overflow-wrap: anywhere; }
-.editor-file-row { content-visibility: auto; contain-intrinsic-size: auto 60px; }
+.editor-file-row { content-visibility: auto; contain-intrinsic-size: auto 60px; transition: background-color var(--motion-fast), opacity var(--motion); }
 .editor-file-row.is-disabled strong { color: var(--text-secondary); }
 .component-rows .row { justify-content: space-between; min-height: 40px; padding: 6px 0; }
 .facts > div { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; padding: 9px 0; }
@@ -436,7 +439,7 @@ defineExpose({ leave, idle, show: changeSection });
 .facts dt { color: var(--text-secondary); }
 .facts dd { overflow-wrap: anywhere; }
 /* Stays in reach while a long settings page scrolls under it. */
-.editor-save-bar { position: sticky; bottom: 16px; z-index: 4; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 10px 10px 18px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--raised); box-shadow: var(--shadow-float); }
+.editor-save-bar { position: sticky; bottom: 16px; z-index: 4; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 10px 10px 18px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--raised); box-shadow: var(--shadow-float); animation: awake-page-in 180ms var(--ease-out); }
 .editor-save-bar > span { flex: 1; min-width: 120px; font-weight: 500; }
 .editor-save-bar > .editor-revert { background: var(--hover); }
 @media (max-width: 1100px) { .editor { grid-template-columns: 160px minmax(0, 1fr); gap: 24px; } }

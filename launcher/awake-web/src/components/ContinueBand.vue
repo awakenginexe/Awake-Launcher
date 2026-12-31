@@ -32,7 +32,8 @@ const played = computed(() => {
 
 <style scoped>
 .continue { position: relative; height: 248px; overflow: hidden; border-radius: var(--radius-card); background: var(--raised); }
-.continue :deep(.cover-image) { position: absolute; inset: 0; object-position: 50% 45%; }
+.continue :deep(.cover-image) { position: absolute; inset: 0; object-position: 50% 45%; transition: transform 420ms var(--ease-out); }
+.continue:hover :deep(.cover-image) { transform: scale(1.025); }
 /* The scrim is the one gradient in the app: it keeps the text readable over any artwork. */
 .continue-copy { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; padding: 24px 28px; background: linear-gradient(90deg, rgba(11, 12, 14, .94), rgba(11, 12, 14, .88) 20%, rgba(11, 12, 14, .7) 38%, rgba(11, 12, 14, .42) 54%, rgba(11, 12, 14, .18) 68%, rgba(11, 12, 14, .05) 80%, rgba(11, 12, 14, 0) 90%) 0 0 / min(100%, 1300px) 100% no-repeat; }
 .continue-label { color: var(--text-secondary); font-size: 13px; }

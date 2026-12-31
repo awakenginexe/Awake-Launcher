@@ -63,7 +63,7 @@ function keydown(event: KeyboardEvent) {
       <button v-for="item in tabs" :key="item.id" type="button" class="settings-tab-btn" :data-tab="item.id" :aria-current="tab === item.id ? 'page' : undefined" @click="emit('update:tab', item.id)"><Icon :name="item.icon" :size="18" />{{ t(item.label) }}</button>
     </nav>
     <div class="settings-content" :data-active-tab="tab">
-      <h2>{{ title }}</h2>
+      <h2 :key="tab">{{ title }}</h2>
       <template v-if="tab === 'general'">
         <div class="setting"><div class="setting-copy"><label for="settings-lang">{{ t('languageLabel') }}</label><p>{{ t('languageHint') }}</p></div><ThemedSelect id="settings-lang" :label="t('languageLabel')" :model-value="locale" :options="languages" @update:model-value="value => emit('update-pref', 'language', value)" /></div>
         <div class="setting"><div class="setting-copy"><label for="close-on-launch">{{ t('closeAfterLaunch') }}</label><p>{{ t('closeAfterLaunchHint') }}</p></div><input id="close-on-launch" type="checkbox" :checked="settings.closeOnLaunch" @change="emit('update-pref', 'closeOnLaunch', checked($event))" /></div>
@@ -72,7 +72,8 @@ function keydown(event: KeyboardEvent) {
         <div class="setting"><div class="setting-copy"><label for="compact-view">{{ t('compact') }}</label><p>{{ t('compactHint') }}</p></div><input id="compact-view" type="checkbox" :checked="compact" @change="emit('update-pref', 'compact', checked($event))" /></div>
         <div class="setting"><div class="setting-copy"><label for="reduce-motion">{{ t('reducedMotion') }}</label><p>{{ systemMotion ? `${t('reducedMotionHint')} ${t('systemMotion')}` : t('reducedMotionHint') }}</p></div><input id="reduce-motion" type="checkbox" :checked="reducedMotion" @change="emit('update-pref', 'reducedMotion', checked($event))" /></div>
       </template>
-      <div v-if="opened.has('java')" v-show="tab === 'java'" class="setting-stack">
+      <Transition name="panel">
+        <div v-if="opened.has('java')" v-show="tab === 'java'" class="setting-stack">
         <JavaPicker :service="javaService" :t="t" />
         <JvmPresetPicker id="global-jvm-preset" :model-value="settings.jvmPreset" :t="t" @update:model-value="value => emit('update-pref', 'jvmPreset', value)" />
         <div class="field-label"><label for="global-jvm-args">{{ t('jvmArguments') }}</label>
@@ -80,6 +81,7 @@ function keydown(event: KeyboardEvent) {
           <p class="hint">{{ t('jvmGlobalHint') }} {{ t('jvmMemoryHint') }}</p>
         </div>
       </div>
+      </Transition>
       <div v-if="tab === 'memory'" class="setting-stack">
         <h3>{{ t('maxRamLabel') }}</h3>
         <MemoryPresets :model-value="settings.maxMem" :total-memory-mb="totalMemoryMb" :t="t" @update:model-value="value => presetFits(value, totalMemoryMb) && emit('update-pref', 'maxMem', value)" />
@@ -88,7 +90,9 @@ function keydown(event: KeyboardEvent) {
           <label class="field-label">{{ t('editorMaximumMemory') }}<input id="max-memory" class="field" type="number" min="1024" max="65536" step="512" :value="settings.maxMem" @change="emit('update-pref', 'maxMem', number($event))" /></label>
         </div>
       </div>
-      <div v-if="opened.has('graphics')" v-show="tab === 'graphics'" class="setting-stack"><GpuPicker :service="gpuService" :t="t" /></div>
+      <Transition name="panel">
+        <div v-if="opened.has('graphics')" v-show="tab === 'graphics'" class="setting-stack"><GpuPicker :service="gpuService" :t="t" /></div>
+      </Transition>
       <template v-if="tab === 'window'">
         <div class="setting-stack">
           <h3 id="window-size">{{ t('windowSizeLabel') }}</h3>
@@ -119,19 +123,24 @@ function keydown(event: KeyboardEvent) {
 .settings-page { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 48px; padding: 24px var(--page-gutter-end) 40px var(--page-gutter); }
 .settings-nav { position: sticky; top: 24px; align-self: start; display: grid; gap: 2px; }
 .settings-nav > h1 { margin-bottom: 16px; }
-.settings-tab-btn { display: flex; align-items: center; gap: 12px; min-height: 38px; margin-left: -12px; padding: 5px 12px; border-radius: var(--radius-control); color: var(--text-secondary); text-align: left; transition: background-color var(--motion), color var(--motion); }
+.settings-tab-btn { position: relative; display: flex; align-items: center; gap: 12px; min-height: 38px; margin-left: -12px; padding: 5px 12px; border-radius: var(--radius-control); color: var(--text-secondary); text-align: left; transition: background-color var(--motion), color var(--motion), transform var(--motion-fast); }
+.settings-tab-btn::before { content: ''; position: absolute; left: 2px; top: 50%; width: 3px; height: 18px; border-radius: 99px; background: var(--accent); transform: translateY(-50%) scaleY(0); opacity: 0; transition: transform var(--motion), opacity var(--motion); }
 .settings-tab-btn:hover { background: var(--surface); color: var(--text); }
+.settings-tab-btn:active { transform: scale(.98); }
 .settings-tab-btn[aria-current] { background: var(--raised); color: var(--text); font-weight: 500; }
+.settings-tab-btn[aria-current]::before { transform: translateY(-50%) scaleY(1); opacity: 1; }
 .settings-tab-btn:focus-visible { outline-offset: -2px; }
 .settings-content { max-width: 720px; padding-top: 8px; }
-.settings-content > h2 { margin-bottom: 12px; }
-.setting { display: flex; align-items: center; justify-content: space-between; gap: 32px; min-height: 64px; padding: 14px 0; }
+.settings-content > h2 { margin-bottom: 12px; animation: awake-panel-in 200ms var(--ease-out); }
+.panel-enter-active { animation: awake-panel-in 200ms var(--ease-out); }
+.panel-leave-active { display: none; }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 32px; min-height: 64px; padding: 14px 0; animation: awake-panel-in 200ms var(--ease-out); }
 .setting + .setting, .setting-stack + .setting { border-top: 1px solid var(--hairline); }
 .setting-copy { min-width: 0; }
 .setting-copy > label, .setting-copy > strong { display: block; font-weight: 500; }
 .setting-copy > p { color: var(--text-secondary); font-size: 13px; }
 .setting > :deep(.select-trigger) { width: 200px; flex-shrink: 0; }
-.setting-stack { display: grid; gap: 20px; padding: 8px 0 20px; }
+.setting-stack { display: grid; gap: 20px; padding: 8px 0 20px; animation: awake-panel-in 200ms var(--ease-out); }
 .setting-pair { display: flex; gap: 14px; }
 .window-sizes { justify-self: start; }
 .window-sizes > button { padding: 4px 14px; }
@@ -140,9 +149,10 @@ function keydown(event: KeyboardEvent) {
 .setting-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .setting-actions > :deep(.button-quiet) { order: 3; }
 .report-bug { justify-self: start; margin-left: -14px; }
-.folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-bottom: 20px; padding-top: 4px; }
-.folder-button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 14px; border-radius: var(--radius-control); background: var(--surface); text-align: left; transition: background-color var(--motion); }
+.folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-bottom: 20px; padding-top: 4px; animation: awake-panel-in 200ms var(--ease-out); }
+.folder-button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 14px; border-radius: var(--radius-control); background: var(--surface); text-align: left; transition: background-color var(--motion), transform var(--motion-fast); }
 .folder-button:hover:not(:disabled) { background: var(--raised); }
+.folder-button:active:not(:disabled) { transform: scale(.98); }
 .folder-button > svg { color: var(--text-secondary); }
 @media (max-width: 1100px) { .settings-page { grid-template-columns: 172px minmax(0, 1fr); gap: 28px; } }
 </style>
