@@ -8481,6 +8481,14 @@ Reason:
   </context>
   <context>
     <name>MainWindow</name>
+    <message><source>Microsoft Edge WebView2 is missing</source><translation>缺少 Microsoft Edge WebView2</translation></message>
+    <message><source>Awake Launcher shows its interface with Microsoft Edge WebView2, which is not on this PC.
+
+Install it from Microsoft, then start the launcher again. Until then you can play and manage your instances in the basic interface.</source><translation>Awake Launcher 使用 Microsoft Edge WebView2 顯示介面，但這台電腦尚未安裝。
+
+請從 Microsoft 安裝，然後重新啟動啟動器。在此之前，你仍可在基本介面中遊玩和管理實例。</translation></message>
+    <message><source>Not now</source><translation>暫時不要</translation></message>
+    <message><source>Get WebView2</source><translation>取得 WebView2</translation></message>
     <message>
       <source>Kill</source>
       <translation type="vanished">強制終止</translation>

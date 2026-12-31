@@ -8,6 +8,7 @@
 #include <QNetworkAccessManager>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QUuid>
 #include <QTest>
@@ -634,6 +635,7 @@ static void writeFile(const QString& path, const QByteArray& bytes)
 #include "NativeTestAccounts.h"
 int main(int argc, char** argv)
 {
+    QStandardPaths::setTestModeEnabled(true);
 #ifdef Q_OS_WIN
     if (qEnvironmentVariableIsSet("AWAKE_PROVIDER_FAILURE_PROBE")) {
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);

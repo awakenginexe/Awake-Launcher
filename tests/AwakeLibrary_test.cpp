@@ -23,6 +23,12 @@
 #include "awake/LibraryDelegate.h"
 #include "awake/LibraryWidget.h"
 #include "minecraft/MinecraftInstance.h"
+#include "minecraft/PackProfile.h"
+#include "settings/INISettingsObject.h"
+#include "settings/Setting.h"
+#include <QSettings>
+#include <QSignalSpy>
+#include <QScopeGuard>
 #include "settings/SettingsObject.h"
 #include "translations/TranslationsModel.h"
 #include "ui/MainWindow.h"
@@ -33,6 +39,143 @@ class AwakeLibraryTest : public QObject {
     Q_OBJECT
    private slots:
     void initTestCase() { QTRY_COMPARE_WITH_TIMEOUT(APPLICATION->status(), Application::Initialized, 15000); }
+    void firstLoadCommitsDistinctIdsBeforeReturning()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QStringList ids;
+        for (int i = 0; i < 12; ++i) {
+            const auto id = QString::number(i);
+            QVERIFY(QDir().mkdir(root.filePath(id)));
+            QFile config(root.filePath(id + "/instance.cfg"));
+            QVERIFY(config.open(QIODevice::WriteOnly));
+            QVERIFY(config.write("[General]\nConfigVersion=1.3\nInstanceType=OneSix\nnotes=untouched\n") > 0);
+            ids.append(id);
+        }
+        QSet<QString> uuids;
+        for (int pass = 0; pass < 2; ++pass) {
+            InstanceList instances(APPLICATION->settings(), {root.path()});
+            instances.loadList();
+            for (const auto& id : ids) {
+                auto* instance = instances.getInstanceById(id);
+                QVERIFY(instance);
+                QSettings config(root.filePath(id + "/instance.cfg"), QSettings::IniFormat);
+                QCOMPARE(config.value("notes").toString(), QString("untouched"));
+                QCOMPARE(config.value("uuid").toString(), instance->uuid());
+                QVERIFY(!instance->uuid().isEmpty());
+                if (pass) QVERIFY(uuids.contains(instance->uuid()));
+                uuids.insert(instance->uuid());
+            }
+            QCOMPARE(uuids.size(), ids.size());
+        }
+    }
+    void offlinePrimaryNeverRedirectsToAdditionalFolder()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        auto* playtime = APPLICATION->playtimeSettings();
+        auto migrated = playtime->get("TotalPlayTimeMigrated");
+        auto restore = qScopeGuard([&] { playtime->set("TotalPlayTimeMigrated", migrated); });
+        playtime->set("TotalPlayTimeMigrated", false);
+        const auto primary = root.filePath("disconnected");
+        InstanceList instances(APPLICATION->settings(), {primary, root.path()});
+        QSignalSpy warnings(&instances, &InstanceList::storageWarning);
+        instances.loadList();
+        QVERIFY(!warnings.isEmpty());
+        QCOMPARE(instances.primaryDir(), primary);
+        QVERIFY(instances.getStagedInstancePath({}).isEmpty());
+        QVERIFY(!QFileInfo::exists(primary));
+        QVERIFY(!playtime->get("TotalPlayTimeMigrated").toBool());
+    }
+    void failedPackReloadBlocksStaleWrites()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QFile pack(root.filePath("mmc-pack.json"));
+        auto write = [&](const QByteArray& contents) {
+            QVERIFY(pack.open(QIODevice::WriteOnly));
+            QCOMPARE(pack.write(contents), contents.size());
+            pack.close();
+        };
+        const QByteArray valid(R"({"formatVersion":1,"components":[{"uid":"net.minecraft","version":"1.20.1"}]})");
+        write(valid);
+        MinecraftInstance instance(APPLICATION->settings(), std::make_unique<INISettingsObject>(root.filePath("instance.cfg")), root.path());
+        auto* profile = instance.getPackProfile();
+        QVERIFY(profile->loadForLibrary());
+        for (const auto& corrupt : {QByteArray("{"), QByteArray(R"({"formatVersion":1,"components":[{"uid":"a"},{"uid":"a"}]})")}) {
+            write(corrupt);
+            QVERIFY(!profile->reload(Net::Mode::Offline));
+            profile->setComponentVersion("net.minecraft", "1.21.1", true);
+            profile->saveNow();
+            QVERIFY(pack.open(QIODevice::ReadOnly));
+            QCOMPARE(pack.readAll(), corrupt);
+            pack.close();
+            write(valid);
+            QVERIFY(profile->loadForLibrary());
+        }
+    }
+    void malformedInstanceConfigIsPreserved()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(QDir().mkpath(root.filePath("malformed-fixture")));
+        QFile config(root.filePath("malformed-fixture/instance.cfg"));
+        const QByteArray original("[General]\nConfigVersion=1.3\nname=preserve\n[broken\n");
+        QVERIFY(config.open(QIODevice::WriteOnly));
+        QCOMPARE(config.write(original), original.size());
+        config.close();
+        {
+            InstanceList instances(APPLICATION->settings(), {root.path()});
+            instances.loadList();
+            QVERIFY(!instances.getInstanceById("malformed-fixture"));
+        }
+        QVERIFY(config.open(QIODevice::ReadOnly));
+        QCOMPARE(config.readAll(), original);
+    }
+    void failedGroupReloadPreservesInMemoryGroups()
+    {
+        QTemporaryDir root1, root2;
+        QVERIFY(root1.isValid() && root2.isValid());
+        for (const auto& dir : {root1.path(), root2.path()}) {
+            QVERIFY(QDir().mkpath(dir + "/one"));
+            QFile cfg(dir + "/one/instance.cfg");
+            QVERIFY(cfg.open(QIODevice::WriteOnly));
+            QVERIFY(cfg.write("[General]\nConfigVersion=1.3\nInstanceType=OneSix\nname=One\n") > 0);
+        }
+        const auto previousDir = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(root1.path()));
+        auto restoreDir = qScopeGuard([&] { QDir::setCurrent(previousDir); });
+        QFile groups(root1.filePath("instgroups.json"));
+        QVERIFY(groups.open(QIODevice::WriteOnly));
+        QVERIFY(groups.write(R"({"formatVersion":"1","groups":{"Favorites":{"hidden":false,"instances":["one"]}}})") > 0);
+        groups.close();
+        auto* settings = APPLICATION->settings();
+        auto instDirSetting = settings->getSetting("InstanceDir");
+        const auto previousInstDir = instDirSetting->get();
+        QObject::disconnect(instDirSetting.get(), &Setting::SettingChanged, APPLICATION->instances(), &InstanceList::on_InstFolderChanged);
+        auto restoreInstDir = qScopeGuard([&] {
+            settings->set("InstanceDir", previousInstDir);
+            QObject::connect(instDirSetting.get(), &Setting::SettingChanged, APPLICATION->instances(), &InstanceList::on_InstFolderChanged);
+        });
+        InstanceList instances(settings, {root1.path()});
+        instances.loadList();
+        QCOMPARE(instances.getInstanceGroup("one"), QString("Favorites"));
+        QCOMPARE(instances.getGroups(), QStringList{"Favorites"});
+        settings->set("InstanceDir", root2.path());
+        {
+            QSignalBlocker blockList(&instances);
+            instances.on_InstFolderChanged(*instDirSetting, root2.path());
+        }
+        QVERIFY(groups.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(groups.write("{broken") > 0);
+        groups.close();
+        instances.loadList();
+        QCOMPARE(instances.getInstanceGroup("one"), QString("Favorites"));
+        QCOMPARE(instances.getGroups(), QStringList{"Favorites"});
+        instances.on_GroupStateChanged("Favorites", true);
+        QVERIFY(groups.open(QIODevice::ReadOnly));
+        QCOMPARE(groups.readAll(), QByteArray("{broken"));
+    }
     void emptyLibraryStartup()
     {
         if (!qEnvironmentVariableIsSet("AWAKE_TEST_EMPTY_LIBRARY"))
@@ -241,8 +384,10 @@ static void writeFile(const QString& path, const QByteArray& bytes)
 }
 
 #include "NativeTestAccounts.h"
+#include <QStandardPaths>
 int main(int argc, char** argv)
 {
+    QStandardPaths::setTestModeEnabled(true);
     const auto originalPath = QDir::currentPath();
     QTemporaryDir data(originalPath + "/awake-ui-XXXXXX");
     if (!data.isValid())

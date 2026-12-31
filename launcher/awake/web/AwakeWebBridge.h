@@ -5,7 +5,6 @@
 #include <QHash>
 #include <QSet>
 #include <QPointer>
-#include <atomic>
 #include <functional>
 #include <memory>
 #include "tasks/Task.h"
@@ -21,6 +20,7 @@ class PackCatalog;
 class ModCatalog;
 class InstanceEditor;
 class Skins;
+class Covers;
 class Bridge final : public QObject {
     Q_OBJECT
 public:
@@ -31,7 +31,6 @@ public:
     ~Bridge() override;
     void scheduleState();
     void setActive(bool active);
-    void setArtworkFocused(bool focused);
     void setModalActive(bool active);
     bool isModalActive() const { return m_modalActive; }
 
@@ -44,6 +43,7 @@ public:
     Q_INVOKABLE QVariantMap setPreference(const QString& key, const QVariant& value);
     Q_INVOKABLE QVariantMap searchPacks(const QString& requestId, const QString& provider, const QString& query, int offset);
     Q_INVOKABLE QVariantMap packVersions(const QString& requestId, const QString& provider, const QString& packId);
+    Q_INVOKABLE QVariantMap packDetails(const QString& requestId, const QString& provider, const QString& packId);
     Q_INVOKABLE QVariantMap instancePackVersions(const QString& requestId, const QString& id);
     Q_INVOKABLE QVariantMap updateInstancePack(const QString& id, const QString& versionId);
     Q_INVOKABLE QVariantMap confirmInstancePackUpdate(bool confirmed);
@@ -55,6 +55,8 @@ public:
     Q_INVOKABLE QVariantMap modCancel(const QString& requestId);
     Q_INVOKABLE QVariantMap minecraftVersions(const QString& requestId);
     Q_INVOKABLE QVariantMap browseArchive(const QString& requestId);
+    // "browse" lets the player choose a cover image, "reset" goes back to the automatic one.
+    Q_INVOKABLE QVariantMap coverCommand(const QString& requestId, const QString& instanceId, const QString& command);
     Q_INVOKABLE QVariantMap localInstances(const QString& requestId, const QString& source, bool browse);
     InstanceTask* localImportTask(const QString& id, QString* error);
     Q_INVOKABLE QVariantMap instanceDetails(const QString& id, const QString& section);
@@ -73,7 +75,6 @@ public:
 signals:
     void stateChanged(QVariantMap state);
     void modalChanged(bool active);
-    void artworkChanged(QString id, QString url, QString error);
     void operationFailed(QString operation, QString detail);
     void ready();
     void catalogFinished(QString requestId, QVariantMap response);
@@ -86,15 +87,13 @@ private:
     void discoverGpuHardware();
     QVariantMap cachedGpuSettings() const;
     void observeInstances();
-    void requestArtwork(const QString& id);
-    void loadArtwork(const QString& id);
-    void invalidateArtwork();
-    QString iconUrl(MinecraftInstance* instance);
+    QString iconUrl(const QString& key);
     QPointer<Assets> m_assets;
     PackCatalog* m_packCatalog = nullptr;
     ModCatalog* m_modCatalog = nullptr;
     InstanceEditor* m_instanceEditor = nullptr;
     Skins* m_skins = nullptr;
+    Covers* m_covers = nullptr;
     Task::Ptr m_minecraftTask;
     Task::Ptr m_javaTask;
     Task::Ptr m_packLinkTask;
@@ -104,16 +103,10 @@ private:
     Select m_select;
     Action m_action;
     QSet<MinecraftInstance*> m_observed;
-    QHash<QString, QPair<QString, QString>> m_icons;
-    QString m_artworkId, m_artworkUrl;
-    QString m_artworkPath;
-    QTimer* m_artworkTimer = nullptr;
+    QHash<QString, QString> m_icons;
     QTimer* m_playtimeTimer = nullptr;
-    std::shared_ptr<std::atomic_bool> m_canceled;
-    quint64 m_artworkGeneration = 0;
     bool m_stateScheduled = false;
     bool m_active = true;
-    bool m_artworkFocused = false;
     bool m_modalActive = false;
     bool m_actionPending = false;
     bool m_localScanning = false;

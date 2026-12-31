@@ -6,13 +6,22 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTemporaryDir>
+#include <QStandardPaths>
+#include <QDir>
+#include <QFileInfo>
 #include <QTest>
 using namespace Awake::Core;
 using namespace Awake::Integration;
 
 class LoaderServiceTest : public QObject {
     Q_OBJECT
+public:
+    static void initMain() { QStandardPaths::setTestModeEnabled(true); }
 private slots:
+    void initTestCase()
+    {
+        QCOMPARE(coordinationBasePath(), QFileInfo(QDir::tempPath()).canonicalFilePath() + "/AwakeSharedCore-test");
+    }
     void catalogFiltersMinecraftRequirements()
     {
         ModrinthService service({}, [](const QUrl& url, qint64) {

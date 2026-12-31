@@ -254,6 +254,12 @@ private slots:
         QSKIP("Windows protocol dispatch integration");
 #else
         const auto scheme = BuildConfig.LAUNCHER_APP_BINARY_NAME;
+        HKEY key = nullptr;
+        const auto status = RegOpenKeyExW(HKEY_CLASSES_ROOT, scheme.toStdWString().c_str(), 0, KEY_READ, &key);
+        if (status == ERROR_SUCCESS)
+            RegCloseKey(key);
+        if (status != ERROR_FILE_NOT_FOUND)
+            QSKIP("Refusing to replace an installed or inaccessible launcher protocol handler");
         QSettings choice("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\" + scheme + "\\UserChoice",
                          QSettings::NativeFormat);
         if (choice.value("ProgId",scheme).toString() != scheme) QSKIP("A user-selected protocol application takes precedence");
@@ -485,6 +491,7 @@ private slots:
         QTemporaryDir directory;
         AccountList list;
         list.setListFilePath(directory.filePath("accounts.json"));
+        QVERIFY(list.loadList());
         QCOMPARE(list.count(), 0);
         auto first = MinecraftAccount::createBlankMSA();
         first->accountData()->minecraftProfile.id = "first";
@@ -515,6 +522,84 @@ private slots:
         restored.removeAccount(restored.index(0, 0));
         QCOMPARE(restored.count(), 1);
         QVERIFY(!restored.defaultAccount());
+    }
+    void accountFileFailuresPreserveOriginal_data()
+    {
+        QTest::addColumn<QByteArray>("contents");
+        QTest::newRow("malformed") << QByteArray("{broken");
+        QTest::newRow("unsupported") << QByteArray(R"({"formatVersion":4,"accounts":[]})");
+        QTest::newRow("missing-array") << QByteArray(R"({"formatVersion":3})");
+        QTest::newRow("partial-records") << QByteArray(R"({"formatVersion":3,"accounts":[{"type":"MSA"},{"type":"unknown"}]})");
+        QTest::newRow("invalid-token") << QByteArray(R"({"formatVersion":3,"accounts":[{"type":"MSA","msa":{"refresh_token":42}}]})");
+        QTest::newRow("invalid-profile") << QByteArray(R"({"formatVersion":3,"accounts":[{"type":"MSA","profile":{"id":"incomplete"}}]})");
+    }
+    void accountFileFailuresPreserveOriginal()
+    {
+        QFETCH(QByteArray, contents);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath("accounts.json");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(contents), contents.size());
+        file.close();
+        AccountList list;
+        list.setListFilePath(path, true);
+        QVERIFY(!list.loadList());
+        QCOMPARE(list.count(), 0);
+        list.addAccount(MinecraftAccount::createBlankMSA());
+        QVERIFY(!list.saveList());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), contents);
+        QVERIFY(!QFile::exists(directory.filePath("accounts-old.json")));
+    }
+    void accountDirectoryIsPreserved()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath("accounts.json");
+        AccountList previouslyLoaded;
+        previouslyLoaded.setListFilePath(path);
+        QVERIFY(previouslyLoaded.loadList());
+        QVERIFY(QDir().mkpath(path));
+        QFile child(path + "/keep.txt");
+        QVERIFY(child.open(QIODevice::WriteOnly));
+        QCOMPARE(child.write("keep"), qint64(4));
+        child.close();
+        AccountList list;
+        list.setListFilePath(path, true);
+        QVERIFY(!list.loadList());
+        list.addAccount(MinecraftAccount::createBlankMSA());
+        QVERIFY(!list.saveList());
+        QVERIFY(!previouslyLoaded.saveList());
+        QVERIFY(child.open(QIODevice::ReadOnly));
+        QCOMPARE(child.readAll(), QByteArray("keep"));
+    }
+    void accountSymlinkIsPreserved()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath("accounts.json");
+        const auto target = directory.filePath("target.json");
+        QFile file(target);
+        const QByteArray contents(R"({"formatVersion":3,"accounts":[]})");
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(contents), contents.size());
+        file.close();
+        AccountList list;
+        list.setListFilePath(path);
+        QVERIFY(list.loadList());
+#ifdef Q_OS_WIN
+        if (!CreateSymbolicLinkW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(path).utf16()),
+                                 reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(target).utf16()), 2))
+            QSKIP("Creating a symbolic link is not permitted on this system");
+#else
+        if (!QFile::link(target, path)) QSKIP("Creating a symbolic link is not permitted on this system");
+#endif
+        QVERIFY(!list.saveList());
+        QVERIFY(!list.loadList());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), contents);
     }
     void liveMicrosoftAccount()
     {

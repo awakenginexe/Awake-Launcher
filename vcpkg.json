@@ -27,6 +27,10 @@
       ]
     },
     "tomlplusplus",
+    {
+      "name": "webview2",
+      "platform": "windows & !mingw"
+    },
     "zlib"
   ]
 }

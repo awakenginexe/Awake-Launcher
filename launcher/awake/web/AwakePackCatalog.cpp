@@ -30,6 +30,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
+#include <QRegularExpression>
+#include <QSet>
 #include <QTemporaryFile>
 #include <QTimer>
 #include <QUrlQuery>
@@ -46,9 +48,217 @@ bool networkUrl(const QString& value)
     const QUrl url(value);
     return url.isValid() && !url.host().isEmpty() && (url.scheme() == "https" || url.scheme() == "http");
 }
-QVariantMap versionRow(QString id, QString name, QString minecraft = {}, QString loader = {})
+QVariantMap versionRow(QString id, QString name, QString minecraft = {}, QString loader = {}, QString date = {}, QString releaseType = {})
 {
-    return {{"id", id}, {"name", name}, {"minecraft", minecraft}, {"loader", loader}};
+    QVariantMap row{{"id", id}, {"name", name}, {"minecraft", minecraft}, {"loader", loader}};
+    if (!date.isEmpty()) row.insert("date", date);
+    if (!releaseType.isEmpty()) row.insert("releaseType", releaseType);
+    return row;
+}
+
+QString decodeEntities(QString text)
+{
+    text.replace("&nbsp;", " ");
+    text.replace("&amp;", "&");
+    text.replace("&lt;", "<");
+    text.replace("&gt;", ">");
+    text.replace("&quot;", "\"");
+    text.replace("&#39;", "'");
+    text.replace("&#x27;", "'");
+    text.replace("&rsquo;", "'");
+    text.replace("&lsquo;", "'");
+    text.replace("&rdquo;", "\"");
+    text.replace("&ldquo;", "\"");
+    text.replace("&ndash;", "-");
+    text.replace("&mdash;", "-");
+    static const QRegularExpression numeric("&#(\\d{1,5});");
+    auto it = numeric.globalMatch(text);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        bool ok = false;
+        const uint code = m.captured(1).toUInt(&ok);
+        if (ok && code >= 32 && code < 0x110000)
+            text.replace(m.captured(0), QString::fromUcs4(reinterpret_cast<const char32_t*>(&code), 1));
+    }
+    return text;
+}
+
+QString stripTags(const QString& input)
+{
+    static const QRegularExpression tags("<[^>]*>");
+    QString out = input;
+    out.remove(tags);
+    out = decodeEntities(out);
+    static const QRegularExpression spaces("[ \\t\\r\\n]+");
+    return out.replace(spaces, " ").trimmed();
+}
+
+struct MediaCandidate {
+    QString kind;       // "image" | "video"
+    QString url;        // remote image URL or YouTube thumbnail URL
+    QString title;
+    QString description;
+    QString videoUrl;   // external browser URL for video
+};
+
+QList<MediaCandidate> extractYouTubeVideos(const QString& text)
+{
+    static const QRegularExpression yt(
+        R"((?:https?://)?(?:www\.|m\.)?(?:youtube\.com/(?:watch\?[^\s"'<>)]*v=|embed/|shorts/)|youtu\.be/)([A-Za-z0-9_-]{11}))",
+        QRegularExpression::CaseInsensitiveOption);
+    QList<MediaCandidate> out;
+    QSet<QString> seen;
+    auto it = yt.globalMatch(text);
+    while (it.hasNext() && out.size() < 4) {
+        const auto id = it.next().captured(1);
+        if (seen.contains(id)) continue;
+        seen.insert(id);
+        out.append({"video", "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg", {}, {}, "https://www.youtube.com/watch?v=" + id});
+    }
+    return out;
+}
+
+bool badgeHost(const QString& url)
+{
+    const auto host = QUrl(url).host().toLower();
+    return host.contains("shields.io") || host.contains("badgen.net") || host.contains("travis-ci") ||
+           host.contains("codecov") || host.contains("badge.fury.io") || host.contains("bisecthosting.com/partners");
+}
+
+QList<MediaCandidate> extractBodyImages(const QString& text)
+{
+    static const QRegularExpression mdImg(R"(!\[([^\]]*)\]\((https?://[^)\s]+)\))");
+    static const QRegularExpression htmlImg(R"(<img[^>]+src\s*=\s*["'](https?://[^"']+)["'][^>]*>)", QRegularExpression::CaseInsensitiveOption);
+    QList<MediaCandidate> out;
+    QSet<QString> seen;
+    auto add = [&](const QString& rawUrl, const QString& alt) {
+        if (out.size() >= 6 || !networkUrl(rawUrl) || seen.contains(rawUrl) || badgeHost(rawUrl)) return;
+        const auto path = QUrl(rawUrl).path().toLower();
+        if (path.endsWith(".svg") || path.endsWith(".gif")) return;
+        seen.insert(rawUrl);
+        out.append({"image", rawUrl, alt.trimmed(), {}, {}});
+    };
+    auto mi = mdImg.globalMatch(text);
+    while (mi.hasNext() && out.size() < 6) {
+        const auto m = mi.next();
+        add(m.captured(2), m.captured(1));
+    }
+    auto hi = htmlImg.globalMatch(text);
+    while (hi.hasNext() && out.size() < 6) {
+        const auto m = hi.next();
+        add(decodeEntities(m.captured(1)), {});
+    }
+    return out;
+}
+
+QVariantList htmlToBlocks(const QString& rawHtml)
+{
+    static const QRegularExpression dropBlocks(R"(<(script|style|iframe|object|embed)[^>]*>.*?</\1>)",
+                                               QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression headingRe(R"(<h[1-6][^>]*>(.*?)</h[1-6]>)",
+                                              QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression listItemRe(R"(<li[^>]*>(.*?)</li>)",
+                                               QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression blockBreak(R"(</?(?:p|div|br|ul|ol|table|tr|blockquote|section|article)[^>]*>)",
+                                               QRegularExpression::CaseInsensitiveOption);
+    QString html = rawHtml;
+    html.remove(dropBlocks);
+    html.replace(headingRe, "\n\x01H\x02\\1\n");
+    html.replace(listItemRe, "\n\x01L\x02\\1\n");
+    html.replace(blockBreak, "\n");
+    QVariantList blocks;
+    QStringList pendingList;
+    auto flushList = [&] {
+        if (!pendingList.isEmpty() && blocks.size() < 80)
+            blocks.append(QVariantMap{{"type", "list"}, {"items", pendingList}});
+        pendingList.clear();
+    };
+    for (const auto& rawLine : html.split('\n')) {
+        if (blocks.size() >= 80) break;
+        if (rawLine.startsWith("\x01H\x02")) {
+            flushList();
+            const auto t = stripTags(rawLine.mid(3));
+            if (!t.isEmpty()) blocks.append(QVariantMap{{"type", "heading"}, {"text", t}});
+        } else if (rawLine.startsWith("\x01L\x02")) {
+            const auto t = stripTags(rawLine.mid(3));
+            if (!t.isEmpty() && pendingList.size() < 30) pendingList.append(t);
+        } else {
+            flushList();
+            const auto t = stripTags(rawLine);
+            if (!t.isEmpty()) blocks.append(QVariantMap{{"type", "paragraph"}, {"text", t}});
+        }
+    }
+    flushList();
+    return blocks;
+}
+
+QVariantList markdownToBlocks(const QString& rawMd)
+{
+    if (rawMd.contains("<p", Qt::CaseInsensitive) || rawMd.contains("<h1", Qt::CaseInsensitive) ||
+        rawMd.contains("<h2", Qt::CaseInsensitive) || rawMd.contains("<div", Qt::CaseInsensitive))
+        return htmlToBlocks(rawMd);
+    static const QRegularExpression mdImg(R"(!\[[^\]]*\]\([^)]+\))");
+    static const QRegularExpression mdLink(R"(\[([^\]]+)\]\([^)]+\))");
+    static const QRegularExpression mdDecor(R"([*_`~]+)");
+    auto cleanInline = [&](QString line) {
+        line.remove(mdImg);
+        line.replace(mdLink, "\\1");
+        line.remove(mdDecor);
+        return stripTags(line);
+    };
+    QVariantList blocks;
+    QStringList pendingList;
+    QStringList pendingPara;
+    auto flushPara = [&] {
+        if (!pendingPara.isEmpty() && blocks.size() < 80) {
+            const auto t = pendingPara.join(' ').trimmed();
+            if (!t.isEmpty()) blocks.append(QVariantMap{{"type", "paragraph"}, {"text", t}});
+        }
+        pendingPara.clear();
+    };
+    auto flushList = [&] {
+        if (!pendingList.isEmpty() && blocks.size() < 80)
+            blocks.append(QVariantMap{{"type", "list"}, {"items", pendingList}});
+        pendingList.clear();
+    };
+    for (const auto& rawLine : rawMd.split('\n')) {
+        if (blocks.size() >= 80) break;
+        const auto trimmed = rawLine.trimmed();
+        if (trimmed.isEmpty()) {
+            flushPara();
+            flushList();
+            continue;
+        }
+        if (trimmed.startsWith('#')) {
+            flushPara();
+            flushList();
+            int n = 0;
+            while (n < trimmed.size() && trimmed[n] == '#') ++n;
+            const auto t = cleanInline(trimmed.mid(n));
+            if (!t.isEmpty()) blocks.append(QVariantMap{{"type", "heading"}, {"text", t}});
+        } else if (trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ")) {
+            flushPara();
+            const auto t = cleanInline(trimmed.mid(2));
+            if (!t.isEmpty() && pendingList.size() < 30) pendingList.append(t);
+        } else {
+            flushList();
+            const auto t = cleanInline(trimmed);
+            if (!t.isEmpty()) pendingPara.append(t);
+        }
+    }
+    flushPara();
+    flushList();
+    return blocks;
+}
+
+QVariantMap cleanLinks(const QVariantMap& input)
+{
+    QVariantMap out;
+    for (auto it = input.constBegin(); it != input.constEnd(); ++it) {
+        const auto url = it.value().toString().trimmed();
+        if (networkUrl(url)) out.insert(it.key(), url);
+    }
+    return out;
 }
 }
 
@@ -66,6 +276,11 @@ struct PackCatalog::State {
         QHash<QString, QVariantMap> releases;
         QStringList releaseOrder;
         bool versionsLoaded = false;
+        QList<MediaCandidate> searchMedia;
+        QString body;
+        QVariantMap links;
+        bool detailsLoaded = false;
+        QVariantMap cachedDetails;
         void addRelease(const QString& id, const QVariantMap& release)
         {
             if (!releases.contains(id))
@@ -88,6 +303,8 @@ struct PackCatalog::State {
     QHash<QString, QString> icons;
     QHash<QString, QByteArray> iconBytes;
     QStringList iconOrder;
+    QHash<QString, QString> media;
+    QStringList mediaOrder;
     QHash<QString, RequestPtr> requests;
     QHash<QUuid, Task::Ptr> jobs;
 
@@ -100,6 +317,8 @@ struct PackCatalog::State {
         }
         if (assets) {
             for (const auto& image : icons)
+                assets->removeImage(image);
+            for (const auto& image : media)
                 assets->removeImage(image);
         }
     }
@@ -251,6 +470,82 @@ struct PackCatalog::State {
         }
         return url;
     }
+    QString mediaImage(const QByteArray& data, const QString& key)
+    {
+        if (!assets || data.isEmpty() || data.size() > 6 * 1024 * 1024)
+            return {};
+        if (media.contains(key))
+            return media.value(key);
+        QBuffer source;
+        source.setData(data);
+        source.open(QIODevice::ReadOnly);
+        QImageReader reader(&source);
+        reader.setAutoTransform(true);
+        reader.setDecideFormatFromContent(true);
+        const auto size = reader.size();
+        if (!size.isValid() || size.width() < 16 || size.height() < 16 || size.width() > 4096 || size.height() > 4096)
+            return {};
+        if (size.width() > 960 || size.height() > 540)
+            reader.setScaledSize(size.scaled(960, 540, Qt::KeepAspectRatio));
+        const auto decoded = reader.read();
+        if (decoded.isNull())
+            return {};
+        QByteArray encodedBytes;
+        QBuffer destination(&encodedBytes);
+        destination.open(QIODevice::WriteOnly);
+        if (!decoded.save(&destination, "WEBP", 84) && !decoded.save(&destination, "PNG"))
+            return {};
+        const auto url = assets->putImage(encodedBytes);
+        media.insert(key, url);
+        mediaOrder.append(key);
+        while (mediaOrder.size() > 64) {
+            const auto oldest = mediaOrder.takeFirst();
+            assets->removeImage(media.take(oldest));
+        }
+        return url;
+    }
+    void finishDetails(const RequestPtr& request, const EntryPtr& item, const QString& summary,
+                       const QVariantList& blocks, const QList<MediaCandidate>& candidates, const QVariantMap& links)
+    {
+        auto resolved = std::make_shared<QList<QVariantMap>>();
+        resolved->reserve(candidates.size());
+        for (const auto& c : candidates) {
+            QVariantMap m{{"kind", c.kind}, {"url", ""}, {"title", c.title}, {"description", c.description}};
+            if (!c.videoUrl.isEmpty()) m.insert("videoUrl", c.videoUrl);
+            resolved->append(m);
+        }
+        auto remaining = std::make_shared<int>(1);
+        auto done = [this, request, item, summary, blocks, links, resolved, remaining] {
+            if (--*remaining != 0 || request->done)
+                return;
+            QVariantList mediaOut;
+            for (const auto& m : *resolved) {
+                if (m.value("kind").toString() == "video" || !m.value("url").toString().isEmpty())
+                    mediaOut.append(m);
+            }
+            const QVariantMap response{
+                {"ok", true},
+                {"details", QVariantMap{{"summary", summary}, {"blocks", blocks}, {"media", mediaOut}, {"links", cleanLinks(links)}}},
+            };
+            item->cachedDetails = response;
+            item->detailsLoaded = true;
+            complete(request, response);
+        };
+        for (int i = 0; i < candidates.size(); ++i) {
+            const auto& c = candidates.at(i);
+            if (!networkUrl(c.url)) continue;
+            if (media.contains(c.url)) {
+                (*resolved)[i]["url"] = media.value(c.url);
+                continue;
+            }
+            ++*remaining;
+            bytes(request, QUrl(c.url), [this, resolved, i, remoteUrl = c.url, done](const QByteArray& data) {
+                (*resolved)[i]["url"] = mediaImage(data, remoteUrl);
+                done();
+            }, [done](QString) { done(); }, 4000);
+        }
+        done();
+    }
     void list(const RequestPtr& request, QList<EntryPtr> entries, bool hasMore)
     {
         auto remaining = std::make_shared<int>(1);
@@ -334,6 +629,11 @@ struct PackCatalog::State {
                             knownLoaders.append(name);
                     }
                     item->row["loader"] = knownLoaders.join(", ");
+                    if (!pack->slug.isEmpty())
+                        item->links.insert("website", "https://modrinth.com/modpack/" + pack->slug);
+                    const auto featured = obj.value("featured_gallery").toString();
+                    if (networkUrl(featured))
+                        item->searchMedia.append({"image", featured, {}, {}, {}});
                 } else {
                     const auto files = obj.value("latestFiles").toArray();
                     if (!files.isEmpty()) {
@@ -342,6 +642,19 @@ struct PackCatalog::State {
                             item->row["minecraft"] = file->mcVersion.join(", ");
                             item->row["loader"] = loaders(file->loaders);
                         }
+                    }
+                    if (!pack->websiteUrl.isEmpty()) item->links.insert("website", pack->websiteUrl);
+                    if (!pack->extraData.sourceUrl.isEmpty()) item->links.insert("source", pack->extraData.sourceUrl);
+                    if (!pack->extraData.wikiUrl.isEmpty()) item->links.insert("wiki", pack->extraData.wikiUrl);
+                    if (!pack->extraData.issuesUrl.isEmpty()) item->links.insert("issues", pack->extraData.issuesUrl);
+                    item->searchMedia.clear();
+                    for (const auto& shotVal : obj.value("screenshots").toArray()) {
+                        if (item->searchMedia.size() >= 8) break;
+                        const auto shot = shotVal.toObject();
+                        auto url = shot.value("url").toString();
+                        if (!networkUrl(url)) url = shot.value("thumbnailUrl").toString();
+                        if (!networkUrl(url)) continue;
+                        item->searchMedia.append({"image", url, shot.value("title").toString(), shot.value("description").toString(), {}});
                     }
                 }
                 if (!item->resource)
@@ -548,11 +861,13 @@ struct PackCatalog::State {
                 item->row["minecraft"] = latestTarget.first;
                 item->row["loader"] = latestTarget.second;
                 for (const auto& art : pack.art) {
-                    if (art.type == "square") {
+                    if (art.type == "square" && item->imageUrl.isEmpty())
                         item->imageUrl = art.url;
-                        break;
-                    }
+                    if ((art.type == "splash" || art.type == "square") && networkUrl(art.url) && item->searchMedia.size() < 6)
+                        item->searchMedia.append({"image", art.url, {}, {}, {}});
                 }
+                item->body = pack.description;
+                item->links.insert("website", "https://www.feed-the-beast.com/modpacks/" + QString::number(pack.id));
                 for (auto index = pack.versions.size(); index-- > 0;) {
                     const auto& version = pack.versions.at(index);
                     const auto target = targets.value(version.id);
@@ -667,7 +982,8 @@ struct PackCatalog::State {
             item->releaseOrder.clear();
             for (const auto& file : files) {
                 item->files.insert(file.fileId.toString(), file);
-                auto row = versionRow(file.fileId.toString(), file.version, file.mcVersion.join(", "), loaders(file.loaders));
+                auto row = versionRow(file.fileId.toString(), file.version, file.mcVersion.join(", "), loaders(file.loaders),
+                                      file.date.left(10), file.versionType.toModrinth());
                 row.insert("versionNumber", file.versionNumber);
                 item->addRelease(file.fileId.toString(), row);
             }
@@ -770,6 +1086,89 @@ void PackCatalog::versions(QString requestId, QString provider, QString packId)
             d->technicVersions(request, item);
         else
             d->fail(request, tr("No version metadata is available for this pack."));
+    });
+}
+
+void PackCatalog::details(QString requestId, QString provider, QString packId)
+{
+    auto request = d->begin(requestId);
+    QTimer::singleShot(0, this, [this, request, provider, packId] {
+        if (request->done)
+            return;
+        const auto item = d->packs.value(provider).value(packId);
+        if (!item) {
+            d->fail(request, tr("Search for this pack before requesting its details."));
+            return;
+        }
+        if (item->detailsLoaded) {
+            d->complete(request, item->cachedDetails);
+            return;
+        }
+        if (provider == "modrinth") {
+            const QUrl url(BuildConfig.MODRINTH_PROD_URL + "/project/" + encoded(packId));
+            d->json(request, url, [this, request, item](QJsonDocument doc) {
+                const auto obj = doc.object();
+                const auto body = obj.value("body").toString();
+                const auto slug = obj.value("slug").toString();
+                QVariantMap links = item->links;
+                if (!slug.isEmpty()) links.insert("website", "https://modrinth.com/modpack/" + slug);
+                if (!obj.value("source_url").toString().isEmpty()) links.insert("source", obj.value("source_url").toString());
+                if (!obj.value("wiki_url").toString().isEmpty()) links.insert("wiki", obj.value("wiki_url").toString());
+                if (!obj.value("issues_url").toString().isEmpty()) links.insert("issues", obj.value("issues_url").toString());
+                if (!obj.value("discord_url").toString().isEmpty()) links.insert("discord", obj.value("discord_url").toString());
+                QList<QJsonObject> gallery;
+                for (const auto& v : obj.value("gallery").toArray()) {
+                    if (v.isObject()) gallery.append(v.toObject());
+                }
+                std::stable_sort(gallery.begin(), gallery.end(), [](const auto& a, const auto& b) {
+                    return a.value("featured").toBool() > b.value("featured").toBool();
+                });
+                QList<MediaCandidate> candidates;
+                for (const auto& g : gallery) {
+                    if (candidates.size() >= 8) break;
+                    auto imgUrl = g.value("url").toString();
+                    if (!networkUrl(imgUrl)) imgUrl = g.value("raw_url").toString();
+                    if (!networkUrl(imgUrl)) continue;
+                    candidates.append({"image", imgUrl, g.value("title").toString(), g.value("description").toString(), {}});
+                }
+                if (candidates.isEmpty()) candidates.append(extractBodyImages(body));
+                candidates.append(extractYouTubeVideos(body));
+                if (candidates.isEmpty() && networkUrl(item->imageUrl))
+                    candidates.append({"image", item->imageUrl, item->row.value("name").toString(), {}, {}});
+                d->finishDetails(request, item, obj.value("description").toString(item->row.value("description").toString()),
+                                 markdownToBlocks(body), candidates, links);
+            }, [this, request, item](QString) {
+                const auto desc = item->row.value("description").toString();
+                d->finishDetails(request, item, desc, desc.isEmpty() ? QVariantList{} : QVariantList{QVariantMap{{"type", "paragraph"}, {"text", desc}}},
+                                 item->searchMedia, item->links);
+            });
+            return;
+        }
+        if (provider == "curseforge") {
+            const QUrl url(BuildConfig.FLAME_BASE_URL + "/mods/" + encoded(packId) + "/description");
+            d->json(request, url, [this, request, item](QJsonDocument doc) {
+                const auto html = doc.object().value("data").toString();
+                QList<MediaCandidate> candidates = item->searchMedia;
+                if (candidates.isEmpty()) candidates.append(extractBodyImages(html));
+                candidates.append(extractYouTubeVideos(html));
+                if (candidates.isEmpty() && networkUrl(item->imageUrl))
+                    candidates.append({"image", item->imageUrl, item->row.value("name").toString(), {}, {}});
+                d->finishDetails(request, item, item->row.value("description").toString(),
+                                 htmlToBlocks(html), candidates, item->links);
+            }, [this, request, item](QString) {
+                const auto desc = item->row.value("description").toString();
+                d->finishDetails(request, item, desc, desc.isEmpty() ? QVariantList{} : QVariantList{QVariantMap{{"type", "paragraph"}, {"text", desc}}},
+                                 item->searchMedia, item->links);
+            });
+            return;
+        }
+        const auto desc = item->row.value("description").toString();
+        const auto text = item->body.isEmpty() ? desc : item->body;
+        QList<MediaCandidate> candidates = item->searchMedia;
+        candidates.append(extractYouTubeVideos(text));
+        if (candidates.isEmpty() && networkUrl(item->imageUrl))
+            candidates.append({"image", item->imageUrl, item->row.value("name").toString(), {}, {}});
+        d->finishDetails(request, item, desc, markdownToBlocks(text), candidates, item->links);
     });
 }
 

@@ -41,7 +41,7 @@
 #include "StartupTelemetryConfig.h"
 #include <QTimer>
 #ifdef AWAKE_WEB_ENABLED
-#include "awake/web/AwakeWebAssets.h"
+#include "awake/web/AwakeWebEngine.h"
 #endif
 
 #if defined Q_OS_WIN32
@@ -67,6 +67,9 @@ int main(int argc, char* argv[])
     // used on Windows to attach the standard IO streams
     console::WindowsConsoleGuard _consoleGuard;
 #endif
+
+    // One native child (the web view host) must not turn every widget beside it into a native window: that costs 250 ms at startup.
+    QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
 
     // initialize Qt
     Application app(argc, argv);

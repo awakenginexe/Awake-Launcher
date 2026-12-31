@@ -3,6 +3,8 @@ import { onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
 import { projectSkin, rasterSkin } from '../features/library/skins.ts';
 import type { SkinVariant } from '../features/library/skins.ts';
 import type { MessageKey } from '../i18n/catalogs.ts';
+import Icon from './Icon.vue';
+
 const props = defineProps<{ textureUrl: string; variant: SkinVariant; name: string; capeUrl?: string; thumbnail?: boolean; t: (key: MessageKey) => string }>();
 const yaw = ref(-25), pitch = ref(-10), zoom = ref(props.thumbnail ? 3 : 9);
 const stage = ref<HTMLElement>(), canvas = ref<HTMLCanvasElement>();
@@ -49,10 +51,12 @@ function draw() {
   // Skin textures are pixel art; higher scales only inflate the raster buffers on high-DPI screens.
   const ratio = Math.min(window.devicePixelRatio || 1, 2), width = host.clientWidth, height = host.clientHeight;
   if (width < 1 || height < 1) return;
+  // The zoom range is tuned for a 440px stage; other heights show the same share of the figure.
+  const fit = props.thumbnail ? 1 : Math.min(1.4, height / 440);
   if (target.width !== Math.round(width * ratio)) target.width = Math.round(width * ratio);
   if (target.height !== Math.round(height * ratio)) target.height = Math.round(height * ratio);
   const faces = projectSkin(props.variant, Boolean(cape.value), yaw.value, pitch.value, visible);
-  const pixels = rasterSkin(faces, texture.value, cape.value, target.width, target.height, zoom.value * ratio);
+  const pixels = rasterSkin(faces, texture.value, cape.value, target.width, target.height, zoom.value * fit * ratio);
   context.putImageData(new ImageData(pixels, target.width, target.height), 0, 0);
   if (props.thumbnail) thumbnailUrl.value = target.toDataURL('image/png');
   target.dataset.yaw = String(yaw.value); target.dataset.variant = props.variant;
@@ -80,52 +84,42 @@ function rotate(event: KeyboardEvent) {
   else pitch.value = Math.max(-60, Math.min(60, pitch.value + (event.key === 'ArrowUp' ? 10 : -10)));
 }
 </script>
+
 <template>
-  <div class="skin-preview">
-    <div class="skin-preview-layout">
-    <div ref="stage" :class="thumbnail ? 'skin-thumbnail-stage' : 'skin-stage'" :tabindex="thumbnail ? undefined : 0" :role="thumbnail ? 'img' : 'group'" :aria-label="thumbnail ? name : `${t('skinPreview')}: ${name}. ${t('skinRotateHint')}`"
-      @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="drag = null" @pointercancel="drag = null" @lostpointercapture="drag = null" @keydown="rotate">
-      <img v-if="thumbnail" class="skin-thumbnail-canvas" :src="thumbnailUrl || undefined" alt="" aria-hidden="true" />
-      <canvas v-else ref="canvas" class="skin-canvas" aria-hidden="true" />
-      <div v-if="imageLoading" class="skin-image-skeleton shimmer" aria-hidden="true"></div>
-      <span v-else-if="!texture" class="skin-placeholder">{{ t('skinNoPreview') }}</span>
+  <div v-if="thumbnail" ref="stage" class="skin-thumbnail-stage" role="img" :aria-label="name"><img class="skin-thumbnail-canvas" :src="thumbnailUrl || undefined" alt="" aria-hidden="true" /></div>
+  <div v-else class="skin-preview">
+    <div ref="stage" class="skin-stage" tabindex="0" role="group" :aria-label="`${t('skinPreview')}: ${name}. ${t('skinRotateHint')}`" :title="t('skinRotateHint')" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="drag = null" @pointercancel="drag = null" @lostpointercapture="drag = null" @keydown="rotate">
+      <canvas ref="canvas" class="skin-canvas" aria-hidden="true"></canvas>
+      <span v-if="!texture && !imageLoading" class="skin-placeholder">{{ t('skinNoPreview') }}</span>
     </div>
-    <fieldset v-if="!thumbnail" class="skin-layer-options">
-      <legend>{{ t('skinParts') }}</legend>
-      <button v-for="layer in layers" :key="layer.id" type="button" :aria-pressed="visible[layer.id]" :data-skin-part="layer.id" @click="visible[layer.id] = !visible[layer.id]">{{ t(layer.label) }}</button>
-      <small :title="t('skinPartsHint')">{{ t('skinPreviewOnly') }}</small>
-    </fieldset>
-    </div>
-    <div v-if="!thumbnail" class="skin-view-controls">
-      <button type="button" class="btn-subtle" :aria-label="t('skinRotateLeft')" @click="yaw -= 30">↶</button>
+    <div class="skin-view-controls">
+      <button type="button" class="icon-button" :aria-label="t('skinRotateLeft')" :title="t('skinRotateLeft')" @click="yaw -= 30"><Icon name="rotateLeft" :size="16" /></button>
       <label>{{ t('skinZoom') }}<input v-model.number="zoom" type="range" min="5" max="11" step="0.5" /></label>
-      <button type="button" class="btn-subtle" :aria-label="t('skinRotateRight')" @click="yaw += 30">↷</button>
+      <button type="button" class="icon-button skin-rotate-right" :aria-label="t('skinRotateRight')" :title="t('skinRotateRight')" @click="yaw += 30"><Icon name="rotateLeft" :size="16" /></button>
     </div>
-    <p v-if="!thumbnail" class="skin-rotate-hint">{{ t('skinRotateHint') }}</p>
+    <fieldset class="skin-layer-options" :title="t('skinPartsHint')">
+      <legend>{{ t('skinParts') }}<span class="hint">{{ t('skinPreviewOnly') }}</span></legend>
+      <button v-for="layer in layers" :key="layer.id" type="button" :aria-pressed="visible[layer.id]" :data-skin-part="layer.id" @click="visible[layer.id] = !visible[layer.id]"><Icon :name="visible[layer.id] ? 'eye' : 'eyeOff'" :size="14" />{{ t(layer.label) }}</button>
+    </fieldset>
   </div>
 </template>
+
 <style scoped>
-.skin-preview { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; min-width: 0; }
-.skin-preview-layout { display: flex; flex: 1; min-height: 0; gap: 12px; }
-.skin-layer-options { border: 0; padding: 12px 0; margin: 0; width: 110px; flex-shrink: 0; }
-.skin-layer-options legend { font-size: 13px; font-weight: 600; padding: 0; }
-.skin-layer-options button { display: block; width: 100%; margin-bottom: 6px; padding: 8px 6px; font: inherit; font-size: 12px; color: var(--text-secondary); border: 1px solid #253246; border-radius: 8px; background: #111b29; cursor: pointer; }
-.skin-layer-options button[aria-pressed="true"] { color: #eef6ff; border-color: #448fec; background: linear-gradient(180deg,#193b65,#112742); box-shadow: inset 0 1px 0 #ffffff14, 0 0 10px #318bff30; }
-.skin-layer-options button:hover { border-color: #78b4ff; }
-.skin-layer-options button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.skin-layer-options small { color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
-.skin-thumbnail-stage { width: 100%; height: 120px; position: relative; contain: layout paint; }
-.skin-thumbnail-canvas { display: block; width: 100%; height: 100%; }
-.skin-stage { flex: 1; min-height: 260px; position: relative; touch-action: none; cursor: grab; user-select: none; border-radius: 16px; background: rgba(0,0,0,.18); contain: layout paint; }
+.skin-preview { display: flex; flex-direction: column; gap: 10px; height: 100%; }
+.skin-stage { position: relative; flex: 1; min-height: 160px; contain: layout paint; border-radius: var(--radius-card); background: var(--surface); cursor: grab; touch-action: none; user-select: none; }
 .skin-stage:active { cursor: grabbing; }
-.skin-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.skin-canvas { width: 100%; height: 100%; display: block; }
-.skin-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-secondary); }
-.skin-image-skeleton { position: absolute; inset: 16%; border-radius: 12px; }
-.skin-view-controls { display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 14px; }
-.skin-view-controls label { display: flex; gap: 8px; align-items: center; font-size: 12px; }
-.skin-view-controls input { width: 110px; accent-color: var(--accent); }
-.skin-rotate-hint { text-align: center; font-size: 12px; color: var(--text-secondary); margin: 10px 0 0; }
-@media (max-width: 760px) { .skin-stage { min-height: 340px; } }
-@media (max-width: 1100px) { .skin-preview-layout { flex-direction: column; } .skin-layer-options { width: auto; display: flex; flex-wrap: wrap; gap: 6px; } .skin-layer-options button { width: auto; margin: 0; padding-inline: 10px; } .skin-layer-options small { width: 100%; } }
+.skin-canvas { display: block; width: 100%; height: 100%; }
+.skin-placeholder { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; color: var(--text-secondary); text-align: center; }
+.skin-view-controls { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.skin-view-controls > label { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 13px; }
+.skin-view-controls input { width: 120px; }
+.skin-rotate-right { transform: scaleX(-1); }
+.skin-layer-options { display: flex; flex-wrap: wrap; gap: 4px; }
+.skin-layer-options > legend { display: flex; gap: 10px; margin-bottom: 6px; font-weight: 500; }
+.skin-layer-options > legend > .hint { font-weight: 400; }
+.skin-layer-options > button { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding: 2px 10px; border-radius: var(--radius-control); color: var(--text-muted); font-size: 12px; }
+.skin-layer-options > button[aria-pressed='true'] { background: var(--surface); color: var(--text); }
+.skin-layer-options > button:hover { background: var(--raised); }
+.skin-thumbnail-stage { position: relative; width: 100%; height: 104px; contain: layout paint; }
+.skin-thumbnail-canvas { width: 100%; height: 100%; }
 </style>

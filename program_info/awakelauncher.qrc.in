@@ -2,6 +2,6 @@
 <RCC version="1.0">
     <qresource prefix="/">
         <file>@Launcher_AppID@.svg</file>
-        <file alias="awake-logo.png">@CMAKE_CURRENT_SOURCE_DIR@/awake-launcher.png</file>
+        <file alias="awake-logo.png">@CMAKE_CURRENT_SOURCE_DIR@/io.github.awakenginexe.AwakeLauncher_256.png</file>
     </qresource>
 </RCC>

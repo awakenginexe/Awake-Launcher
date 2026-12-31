@@ -15,6 +15,8 @@ LangString AwakeAbsoluteData ${LANG_ENGLISH} "Choose an absolute data folder."
 LangString AwakeUnwritableData ${LANG_ENGLISH} "The selected data folder is not writable. Choose another folder."
 LangString AwakePortableFolder ${LANG_ENGLISH} "This is a portable installation. Choose a different folder, or update it using the portable ZIP."
 LangString AwakeDataSaveFailed ${LANG_ENGLISH} "The launcher data location could not be saved. Run Setup again."
+LangString AwakeDataInvalid ${LANG_ENGLISH} "The existing data location cannot be read or is invalid. It was preserved. Check or restore data-location.txt before running Setup again."
+LangString AwakeDataUnavailable ${LANG_ENGLISH} "The existing data folder is unavailable. Reconnect it before updating; Setup will not create a replacement."
 
 LangString AwakeWelcome ${LANG_THAI} "ติดตั้ง Awake Launcher สำหรับบัญชี Windows ของคุณ$\r$\n$\r$\nปิด Awake Launcher ก่อนอัปเดต บัญชีและอินสแตนซ์ของคุณเก็บไว้แยกต่างหากและจะยังคงอยู่"
 LangString AwakeRequiresX64 ${LANG_THAI} "Awake Launcher ต้องใช้ Windows แบบ 64 บิต"
@@ -32,6 +34,8 @@ LangString AwakeAbsoluteData ${LANG_THAI} "กรุณาเลือกโฟ�
 LangString AwakeUnwritableData ${LANG_THAI} "ไม่สามารถเขียนลงโฟลเดอร์ข้อมูลที่เลือกได้ กรุณาเลือกโฟลเดอร์อื่น"
 LangString AwakePortableFolder ${LANG_THAI} "โฟลเดอร์นี้เป็นการติดตั้งแบบพกพา กรุณาเลือกโฟลเดอร์อื่นหรืออัปเดตด้วยไฟล์ ZIP แบบพกพา"
 LangString AwakeDataSaveFailed ${LANG_THAI} "ไม่สามารถบันทึกตำแหน่งข้อมูลของ Launcher ได้ กรุณาเรียกตัวติดตั้งอีกครั้ง"
+LangString AwakeDataInvalid ${LANG_THAI} "ไม่สามารถอ่านตำแหน่งข้อมูลเดิมหรือข้อมูลไม่ถูกต้อง ไฟล์เดิมยังคงอยู่ กรุณาตรวจสอบหรือกู้คืน data-location.txt ก่อนติดตั้งอีกครั้ง"
+LangString AwakeDataUnavailable ${LANG_THAI} "ไม่พบโฟลเดอร์ข้อมูลเดิม กรุณาเชื่อมต่อโฟลเดอร์อีกครั้งก่อนอัปเดต ตัวติดตั้งจะไม่สร้างโฟลเดอร์ใหม่แทน"
 
 LangString AwakeWelcome ${LANG_SIMPCHINESE} "为你的 Windows 账户安装 Awake Launcher。$\r$\n$\r$\n更新前请关闭 Awake Launcher。你的账户和版本单独存储，将会保留。"
 LangString AwakeRequiresX64 ${LANG_SIMPCHINESE} "Awake Launcher 需要 64 位 Windows。"
@@ -49,6 +53,8 @@ LangString AwakeAbsoluteData ${LANG_SIMPCHINESE} "请选择使用绝对路径的
 LangString AwakeUnwritableData ${LANG_SIMPCHINESE} "无法写入所选数据文件夹。请选择其他文件夹。"
 LangString AwakePortableFolder ${LANG_SIMPCHINESE} "此文件夹是便携版安装。请选择其他文件夹，或使用便携版 ZIP 更新。"
 LangString AwakeDataSaveFailed ${LANG_SIMPCHINESE} "无法保存启动器数据位置。请重新运行安装程序。"
+LangString AwakeDataInvalid ${LANG_SIMPCHINESE} "无法读取现有数据位置或其格式无效。原文件已保留，请检查或恢复 data-location.txt 后重试。"
+LangString AwakeDataUnavailable ${LANG_SIMPCHINESE} "现有数据文件夹不可用。请重新连接后再更新；安装程序不会创建替代文件夹。"
 
 LangString AwakeWelcome ${LANG_TRADCHINESE} "為你的 Windows 帳戶安裝 Awake Launcher。$\r$\n$\r$\n更新前請關閉 Awake Launcher。你的帳戶和實例分開儲存，將會保留。"
 LangString AwakeRequiresX64 ${LANG_TRADCHINESE} "Awake Launcher 需要 64 位元 Windows。"
@@ -66,3 +72,5 @@ LangString AwakeAbsoluteData ${LANG_TRADCHINESE} "請選擇使用絕對路徑的
 LangString AwakeUnwritableData ${LANG_TRADCHINESE} "無法寫入所選資料夾。請選擇其他資料夾。"
 LangString AwakePortableFolder ${LANG_TRADCHINESE} "此資料夾是可攜版安裝。請選擇其他資料夾，或使用可攜版 ZIP 更新。"
 LangString AwakeDataSaveFailed ${LANG_TRADCHINESE} "無法儲存啟動器資料位置。請重新執行安裝程式。"
+LangString AwakeDataInvalid ${LANG_TRADCHINESE} "無法讀取現有資料位置或其格式無效。原檔案已保留，請檢查或還原 data-location.txt 後重試。"
+LangString AwakeDataUnavailable ${LANG_TRADCHINESE} "現有資料夾無法使用。請重新連線後再更新；安裝程式不會建立替代資料夾。"

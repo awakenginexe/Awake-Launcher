@@ -17,7 +17,6 @@ QString resourcePath(const QUrl& url)
     auto path = url.path(QUrl::FullyEncoded);
     // No decoding/normalization: percent-escaped separators and repeated encoding are outside the resource namespace.
     if (path.isEmpty() || path == "/") path = "/index.html";
-    if (path == "/assets/minecraft-background.png") return ":/backgrounds/awake-minecraft";
     if (path == "/index.html" || path == "/qwebchannel.js") return ":/awake-web" + path;
     static const QRegularExpression asset("^/assets/[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+$");
     if (asset.match(path).hasMatch()) return ":/awake-web" + path;
@@ -27,7 +26,7 @@ QString resourcePath(const QUrl& url)
 bool internalUrl(const QUrl& url)
 {
     if (!resourcePath(url).isEmpty()) return true;
-    static const QRegularExpression image("^/images/[a-f0-9]{16,32}\\.png$");
+    static const QRegularExpression image("^/(images/[a-f0-9]{16,32}\\.png|covers/[a-f0-9]{32}-[0-9]{1,9}/(320|640|1280)\\.webp)$");
     return originAllowed(url) && image.match(url.path(QUrl::FullyEncoded)).hasMatch();
 }
 
@@ -44,7 +43,6 @@ bool actionAllowed(const QString& action)
         "rename", "changeGroup", "copy", "export", "delete", "kill", "installPack", "importArchive", "importLocal",
         "logs",
         "addMicrosoft", "addOffline", "removeAccount", "setDefaultAccount", "refreshAccount", "createQuick",
-        "windowMinimize", "windowMaximize", "windowClose",
         "openRootFolder", "openInstancesFolder", "openModsFolder", "openLogsFolder", "openJavaFolder", "openSkinsFolder",
         "checkForUpdates", "clearMetadata", "reportBug"
     };
@@ -100,7 +98,7 @@ QString nativeLocale(QString locale)
 QVariantMap instanceDto(const InstanceData& i)
 {
     return {{"id", i.id}, {"name", i.name}, {"group", i.group}, {"minecraftVersion", i.minecraftVersion},
-            {"loader", i.loader}, {"loaderVersion", i.loaderVersion}, {"iconUrl", i.iconUrl}, {"pinned", i.pinned},
+            {"loader", i.loader}, {"loaderVersion", i.loaderVersion}, {"iconUrl", i.iconUrl}, {"coverUrl", i.coverUrl}, {"customCover", i.customCover}, {"pinned", i.pinned},
             {"canLaunch", i.canLaunch}, {"running", i.running}, {"broken", i.broken}, {"managerLinked", i.managerLinked}, {"managerShared", i.managerShared},
             {"lastLaunch", i.lastLaunch}, {"lastTimePlayed", i.lastTimePlayed >= 0 ? QVariant::fromValue(i.lastTimePlayed) : QVariant{}},
             {"totalTimePlayed", i.totalTimePlayed}};

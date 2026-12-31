@@ -71,7 +71,7 @@
 
 #include "settings/Setting.h"
 
-PackProfile::PackProfile(MinecraftInstance* instance)
+PackProfile::PackProfile(MinecraftInstance* instance, Setting* latestVersion)
 {
     d = std::make_unique<PackProfileData>();
     d->m_instance = instance;
@@ -80,16 +80,13 @@ PackProfile::PackProfile(MinecraftInstance* instance)
     d->interactionDisabled = instance->isRunning();
     connect(d->m_instance, &BaseInstance::runningStatusChanged, this, &PackProfile::disableInteraction);
     connect(&d->m_saveTimer, &QTimer::timeout, this, &PackProfile::save_internal);
-    QTimer::singleShot(0, this, [this] {
-        auto latestVersion = d->m_instance->settings()->getSetting("UseLatestMinecraftVersion");
-        connect(latestVersion.get(), &Setting::SettingChanged, this, [this](const Setting&, const QVariant&) {
-            for (int i = 0; i < d->components.size(); i++) {
-                if (d->components.at(i)->getID() == "net.minecraft") {
-                    emit dataChanged(createIndex(i, 0), createIndex(i, columnCount(QModelIndex()) - 1));
-                    break;
-                }
+    connect(latestVersion, &Setting::SettingChanged, this, [this](const Setting&, const QVariant&) {
+        for (int i = 0; i < d->components.size(); i++) {
+            if (d->components.at(i)->getID() == "net.minecraft") {
+                emit dataChanged(createIndex(i, 0), createIndex(i, columnCount(QModelIndex()) - 1));
+                break;
             }
-        });
+        }
     });
 }
 
@@ -151,7 +148,7 @@ Result<ComponentPtr> componentFromJsonV1(PackProfile* parent, const QJsonObject&
     component->m_cachedName = obj.value("cachedName").toString();
     TRY(Meta::parseRequires(obj, &component->m_cachedRequires, "cachedRequires"))
     TRY(Meta::parseRequires(obj, &component->m_cachedConflicts, "cachedConflicts"))
-    component->m_cachedVolatile = obj.value("volatile").toBool();
+    component->m_cachedVolatile = obj.value("cachedVolatile").toBool(obj.value("volatile").toBool());
     bool disabled = obj.value("disabled").toBool();
     component->setEnabled(!disabled);
     return component;
@@ -167,6 +164,8 @@ bool savePackProfile(const QString& filename, const ComponentContainer& containe
         orderArray.append(componentToJsonV1(component));
     }
     obj.insert("components", orderArray);
+    const QFileInfo target(filename);
+    if (target.isSymLink() || target.isJunction()) return false;
     QSaveFile outFile(filename);
     if (!outFile.open(QFile::WriteOnly)) {
         qCCritical(instanceProfileC) << "Couldn't open" << outFile.fileName() << "for writing:" << outFile.errorString();
@@ -209,10 +208,14 @@ Result<> loadPackProfile(PackProfile* parent, const QString& filename, Component
             return std::unexpected(QObject::tr("Invalid component file version, expected %1").arg(currentComponentsFileVersion));
         }
         TRY_INTO(const auto& orderArray, Json::requireArray(obj->value("components")))
+        QSet<QString> ids;
         for (auto item : orderArray) {
             TRY_INTO(const auto& comp, Json::requireObject(item, "Component must be an object.").and_then([&parent](const auto& v) {
                 return componentFromJsonV1(parent, v);
             }))
+            if (comp->m_uid.isEmpty() || ids.contains(comp->m_uid))
+                return std::unexpected(QObject::tr("Missing or duplicate component identifier."));
+            ids.insert(comp->m_uid);
             container.append(comp);
         }
         return {};
@@ -287,8 +290,7 @@ QString PackProfile::patchFilePathForUid(const QString& uid) const
 
 bool PackProfile::save_internal()
 {
-    if (d->m_instance->isManagerLinked()) return false;
-    if (d->m_instance->isDeleting()) return false;
+    if (!d->loaded || d->m_instance->isManagerLinked() || d->m_instance->isDeleting()) return false;
     qDebug() << d->m_instance->name() << "|" << "Component list save performed now";
     auto filename = componentsFilePath();
     if (savePackProfile(filename, d->components)) {
@@ -304,6 +306,7 @@ Result<> PackProfile::load()
 
     // load the new component list and swap it with the current one...
     ComponentContainer newComponents;
+    d->loaded = false;
     if (auto result = loadPackProfile(this, filename, newComponents); !result) {
         qCritical() << d->m_instance->name() << "|" << "Failed to load the component config";
         return result;
@@ -317,10 +320,6 @@ Result<> PackProfile::load()
     d->components.clear();
     d->componentIndex.clear();
     for (auto component : newComponents) {
-        if (d->componentIndex.contains(component->m_uid)) {
-            qWarning() << d->m_instance->name() << "|" << "Ignoring duplicate component entry" << component->m_uid;
-            continue;
-        }
         connect(component.get(), &Component::dataChanged, this, &PackProfile::componentDataChanged);
         d->components.append(component);
         d->componentIndex[component->m_uid] = component;
@@ -328,6 +327,12 @@ Result<> PackProfile::load()
     endResetModel();
     d->loaded = true;
     return {};
+}
+
+Result<> PackProfile::loadForLibrary()
+{
+    if (d->loaded || d->m_updateTask) return {};
+    return load();
 }
 
 Result<> PackProfile::reload(Net::Mode netmode)
@@ -347,6 +352,7 @@ Result<> PackProfile::reload(Net::Mode netmode)
 
     // flush any scheduled saves to not lose state
     saveNow();
+    if (saveIsScheduled()) return std::unexpected(tr("Could not save component changes before reloading."));
 
     // FIXME: differentiate when a reapply is required by propagating state from components
     invalidateLaunchProfile();

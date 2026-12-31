@@ -4,7 +4,7 @@
 
 # Awake Launcher
 
-Awake Launcher is a modern desktop launcher for Minecraft: Java Edition. It combines a sleek glassmorphic interface with Prism Launcher's robust C++ and Qt core, providing independent instance isolation, comprehensive mod and pack management, and fine-grained performance tuning.
+Awake Launcher is a modern desktop launcher for Minecraft: Java Edition. It combines an artwork-driven interface with Prism Launcher's robust C++ and Qt core, providing independent instance isolation, comprehensive mod and pack management, and fine-grained performance tuning.
 
 [Download for Windows x64](https://github.com/awakenginexe/Awake-Launcher/releases/latest) · [Build from source](BUILDING.md) · [Report a bug](https://github.com/awakenginexe/Awake-Launcher/issues)
 
@@ -16,10 +16,10 @@ Awake Launcher is a modern desktop launcher for Minecraft: Java Edition. It comb
 
 ## Features
 
-### Modern Glass Interface & Performance
-- **Glassmorphic UI:** Smooth, dark glass styling built with Vue 3 embedded via Qt WebEngine.
-- **Hardware-Friendly Compositor:** Hardware overlay-safe software rendering using Microsoft WARP D3D11 to deliver fluid 60 FPS transitions without triggering NVIDIA overlay hooks.
-- **Dynamic Artwork:** Automatic instance background artwork with fallback to bundled Minecraft wallpaper.
+### Interface & Performance
+- **Artwork First:** A graphite interface built with Vue 3 that lets your packs provide the color. On Windows it runs in Microsoft Edge WebView2, so no browser is bundled.
+- **Quiet in the Background:** The interface is suspended while the window is minimized; downloads and running games continue.
+- **Covers:** Each instance shows your chosen cover, its newest screenshot, or a generated landscape.
 - **Accessibility & Customization:** Reduced motion toggle, compact library rows, and option to close the launcher upon game launch to free system resources.
 
 ### Instance & Modpack Management
@@ -74,6 +74,8 @@ Download the **Windows x64 ZIP** and extract it into any writable folder, then l
 - Keep all files together in the folder and back up your data before replacing files.
 - Release packages include the required Microsoft C++ runtime and SHA-256 checksums.
 
+The Windows version needs the Microsoft Edge WebView2 Runtime. Windows 11 includes it; if it is missing, the launcher offers Microsoft's installer.
+
 ### Storage Options
 During setup, you can select one of three data storage modes:
 - **Normal:** `%APPDATA%\AwakeLauncher` (default)
@@ -125,7 +127,7 @@ Linking loads release metadata so Awake can perform version checks and update re
 ## Development & Compatibility
 
 - **Platforms:** Windows x64 is the primary build and validation target. Linux and macOS support are under validation.
-- **Minimum Resolution:** The minimum window size is **1320×780**.
+- **Minimum Resolution:** The minimum window size is **960×600**.
 - **Microsoft Application ID:** Approved on October 5, 2026 for the Minecraft API allow list. Official builds include the application ID through GitHub Actions secrets. Source builds and forks must supply their own approved application ID. No Microsoft client secret or password is embedded.
 
 ## Help & Contributions

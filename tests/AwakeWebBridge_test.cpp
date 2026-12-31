@@ -16,6 +16,7 @@
 #include <QCloseEvent>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageBox>
@@ -51,6 +52,7 @@
 #include "awake/DataLocation.h"
 #include "awake/GpuSelection.h"
 #include "awake/web/AwakeWebBridge.h"
+#include "awake/web/AwakeWebTransport.h"
 #include "awake/web/AwakePackCatalog.h"
 #include "awake/web/AwakeModCatalog.h"
 #include "minecraft/mod/tasks/GetModDependenciesTask.h"
@@ -140,6 +142,7 @@ private slots:
 #endif
     void integrationReadOnlyDiscovery()
     {
+        QCOMPARE(APPLICATION->dataRoot(), QDir::currentPath());
 #ifndef Q_OS_WIN
         QSKIP("Experimental IPC is Windows-only.");
 #endif
@@ -422,6 +425,106 @@ version="fixture-version"
             QVERIFY(!ModCatalog::safeVersion(version, "1.21.8", ModPlatform::Fabric));
         }
     }
+    void snapshotsDoNotRewriteComponentsOrRepeatTheInitialState()
+    {
+        auto* instance = APPLICATION->instances()->getInstanceById("one");
+        QVERIFY(instance);
+        auto* profile = instance->getPackProfile();
+        QVERIFY(profile);
+        QFile pack(instance->instanceRoot() + "/mmc-pack.json");
+        QVERIFY(pack.open(QIODevice::ReadOnly));
+        const auto before = pack.readAll();
+        pack.close();
+        Assets assets;
+        Bridge bridge(&assets, [](const QString&) { return true; }, [](const QString&, const QString&) { return QVariantMap{}; });
+        QSignalSpy changes(&bridge, &Bridge::stateChanged);
+        QVERIFY(!bridge.snapshot().value("instances").toList().isEmpty());
+        bridge.frontendReady();
+        bridge.setActive(true);
+        QCoreApplication::processEvents();
+        QCOMPARE(changes.count(), 0);
+        profile->saveNow();
+        QVERIFY(pack.open(QIODevice::ReadOnly));
+        QCOMPARE(pack.readAll(), before);
+        bridge.setActive(false);
+        bridge.setActive(true);
+        QTRY_COMPARE(changes.count(), 1);
+    }
+
+    void messageProtocolChecksEveryCall()
+    {
+        Assets assets;
+        QStringList selected;
+        Bridge bridge(&assets, [&](const QString& id) { selected << id; return true; }, [](const QString&, const QString&) { return QVariantMap{{"ok", true}}; });
+        QList<QJsonObject> sent;
+        Transport transport(&bridge, [&](const QString& json) { sent << QJsonDocument::fromJson(json.toUtf8()).object(); });
+        const auto receive = [&](const QJsonObject& message) {
+            sent.clear();
+            transport.receive(QJsonDocument(message).toJson());
+            return sent.isEmpty() ? QJsonObject() : sent.first();
+        };
+        const auto call = [&](const QString& session, int id, const QString& method, const QJsonArray& args) {
+            return receive({{"type", "call"}, {"session", session}, {"id", id}, {"method", method}, {"args", args}});
+        };
+        // Nothing works before the handshake, and an unknown protocol version is refused.
+        QVERIFY(call("", 1, "selectInstance", {"one"}).isEmpty());
+        emit bridge.modalChanged(true);
+        QVERIFY(sent.isEmpty());
+        QCOMPARE(receive({{"v", 99}, {"type", "hello"}}).value("code").toString(), QString("version"));
+        const auto welcome = receive({{"v", Transport::version}, {"type", "hello"}, {"id", 4294967295.0}});
+        QCOMPARE(welcome.value("id").toDouble(), 4294967295.0);
+        const auto session = welcome.value("session").toString();
+        QCOMPARE(session.size(), 32);
+        QVERIFY(welcome.value("methods").toArray().contains("snapshot"));
+        QVERIFY(!welcome.value("methods").toArray().contains("deleteLater"));
+        // Every signal the page may subscribe to is forwarded by hand, so a new one must be added there too.
+        QCOMPARE(welcome.value("signals").toArray(), (QJsonArray{"stateChanged", "modalChanged", "operationFailed", "ready",
+            "catalogFinished", "modProgress", "editorChanged", "editorRequested", "accountsRequested"}));
+
+        QCOMPARE(receive({{"type", "call"}, {"session", session}, {"id", 1.5}, {"method", "snapshot"}, {"args", QJsonArray{}}})
+                     .value("code").toString(), QString("arguments"));
+        auto reply = call(session, 1, "selectInstance", {"one"});
+        QCOMPARE(reply.value("type").toString(), QString("result"));
+        QCOMPARE(reply.value("id").toInt(), 1);
+        QVERIFY(reply.value("value").toObject().contains("ok"));
+        QCOMPARE(selected, QStringList{"one"});
+        QCOMPARE(call(session, 1, "selectInstance", {"one"}).value("code").toString(), QString("duplicate"));
+        QCOMPARE(selected.size(), 1);
+        // Exact argument types and counts only, and only methods declared for the page.
+        int id = 1;
+        for (const auto& [method, args, code] : QList<std::tuple<QString, QJsonArray, QString>>{
+                 {"selectInstance", {5}, "arguments"}, {"selectInstance", {QJsonValue::Null}, "arguments"}, {"selectInstance", {}, "method"},
+                 {"selectInstance", {"one", "two"}, "method"}, {"setAutomaticUpdates", {"true"}, "arguments"},
+                 {"searchPacks", {"r", "modrinth", "q", 1.5}, "arguments"}, {"searchPacks", {"r", "modrinth", "q", 1e12}, "arguments"},
+                 {"deleteLater", {}, "method"}, {"setObjectName", {"x"}, "method"}, {"stateChanged", {QJsonObject()}, "method"}, {"scheduleState", {}, "method"}})
+            QCOMPARE(call(session, ++id, method, args).value("code").toString(), code);
+        QCOMPARE(selected.size(), 1);
+        QCOMPARE(receive({{"type", "call"}, {"session", session}, {"id", ++id}, {"method", "snapshot"}, {"args", QJsonObject{}}})
+                     .value("code").toString(), QString("arguments"));
+        QVERIFY(call("another-session", ++id, "selectInstance", {"one"}).isEmpty());
+        sent.clear();
+        transport.receive(QString(Transport::maxMessageSize + 1, ' '));
+        transport.receive("not json");
+        QVERIFY(sent.isEmpty());
+
+        // While paused, results and one-off events wait in order and only the newest state survives.
+        transport.setPaused(true);
+        emit bridge.stateChanged({{"n", 1}});
+        emit bridge.operationFailed("a", "b");
+        emit bridge.stateChanged({{"n", 2}});
+        QVERIFY(sent.isEmpty());
+        transport.setPaused(false);
+        QCOMPARE(sent.size(), 2);
+        QCOMPARE(sent.at(0).value("name").toString(), QString("operationFailed"));
+        QCOMPARE(sent.at(1).value("args").toArray().at(0).toObject().value("n").toInt(), 2);
+        QCOMPARE(sent.at(1).value("session").toString(), session);
+
+        // A reloaded page gets a new session and the old one ends.
+        const auto next = receive({{"v", Transport::version}, {"type", "hello"}}).value("session").toString();
+        QVERIFY(next != session);
+        QVERIFY(call(session, ++id, "selectInstance", {"one"}).isEmpty());
+        QCOMPARE(call(next, 1, "selectInstance", {"one"}).value("type").toString(), QString("result"));
+    }
     void modCatalogRequiresTrustedSelectionAndReview()
     {
         Assets assets;
@@ -458,6 +561,14 @@ version="fixture-version"
         QCOMPARE(completed.size(), 1);
         QVERIFY(!completed.first().at(1).toMap().value("ok").toBool());
     }
+    void packDetailsRejectsInvalidRequests()
+    {
+        Assets assets;
+        Bridge bridge(&assets, [](const QString&) { return false; }, [](const QString&, const QString&) { return QVariantMap{}; });
+        QVERIFY(!bridge.packDetails("", "modrinth", "abc").value("ok").toBool());
+        QVERIFY(!bridge.packDetails("req-1", "unknown", "abc").value("ok").toBool());
+        QVERIFY(!bridge.packDetails("req-2", "modrinth", "").value("ok").toBool());
+    }
     void installedDataLocationsPreservePortableAndCustomPaths()
     {
         QTemporaryDir install;
@@ -472,13 +583,27 @@ version="fixture-version"
             text << mode << '\n' << path << '\n';
         };
         configure("compact");
+        QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
+        QVERIFY(QDir(install.path()).mkdir("AwakeLauncherData"));
         QCOMPARE(Awake::installedDataPath(install.path(), normal), install.filePath("AwakeLauncherData"));
-        configure("custom", "D:/Minecraft Data/我的实例");
-        QCOMPARE(Awake::installedDataPath(install.path(), normal), QString("D:/Minecraft Data/我的实例"));
+        const auto custom = install.filePath("Minecraft Data/我的实例");
+        configure("custom", QDir::toNativeSeparators(custom));
+        QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
+        QVERIFY(!QFileInfo::exists(custom));
+        QVERIFY(QDir().mkpath(custom));
+        QCOMPARE(Awake::installedDataPath(install.path(), normal), custom);
+        configure("custom", install.filePath("data-location.txt"));
+        QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
+        configure("custom");
+        QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
+        configure("corrupt");
+        QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
         configure("custom", "../relative");
         QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
         configure("normal");
         QCOMPARE(Awake::installedDataPath(install.path(), normal), normal);
+        configure("compact", "ignored\nextra-line");
+        QVERIFY(Awake::installedDataPath(install.path(), normal).isEmpty());
     }
     void profileRefreshKeepsCapeImagesOnlyForUnchangedUrls()
     {
@@ -1450,7 +1575,8 @@ version="fixture-version"
     void blockedModsAlsoWatchSystemDownloads()
     {
         QTemporaryDir configured;
-        QTemporaryFile download(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + "/awake-download-test-XXXXXX.jar");
+        QVERIFY(QDir().mkpath(BlockedModsDialog::systemDownloads()));
+        QTemporaryFile download(BlockedModsDialog::systemDownloads() + "/awake-download-test-XXXXXX.jar");
         QVERIFY(download.open());
         download.write("verified-file");
         download.flush();
@@ -1672,6 +1798,7 @@ version="fixture-version"
         QCOMPARE(dto.value("loader").toString(), QString("Fabric"));
         QCOMPARE(dto.value("loaderVersion").toString(), QString("0.16.14"));
         QVERIFY(dto.value("iconUrl").toString().startsWith("awake://ui/images/"));
+        QCOMPARE(instances.first().toMap().value("iconUrl"), instances.last().toMap().value("iconUrl"));
         QVERIFY(!dto.contains("gameRoot"));
         QVERIFY(!dto.contains("settings"));
         QVERIFY(bridge.selectInstance("one").value("ok").toBool());
@@ -1709,52 +1836,6 @@ version="fixture-version"
         QCOMPARE(actions, 2);
         instance->setRunning(false);
         APPLICATION->settings()->set("AwakeGpuChoiceSeen", previousSeen);
-    }
-    void rapidArtworkAndDestroyedBridge()
-    {
-        Assets assets;
-        auto bridge = std::make_unique<Bridge>(&assets, [](const QString& id) {
-            APPLICATION->settings()->set("SelectedInstance", id);
-            return true;
-        }, [](const QString&, const QString&) { return QVariantMap{{"ok", true}}; });
-        QSignalSpy artwork(bridge.get(), &Bridge::artworkChanged);
-        QVERIFY(bridge->selectInstance("one").value("ok").toBool());
-        bridge->setArtworkFocused(true);
-        QCoreApplication::processEvents();
-        QVERIFY(bridge->selectInstance("two").value("ok").toBool());
-        artwork.clear();
-        QTRY_VERIFY_WITH_TIMEOUT(!artwork.isEmpty(), 5000);
-        for (const auto& event : artwork) QCOMPARE(event.at(0).toString(), QString("two"));
-        QCOMPARE(artwork.last().at(1).toString(), QString("awake://ui/assets/minecraft-background.png"));
-        QVERIFY(artwork.last().at(2).toString().isEmpty());
-        auto* timer = bridge->findChild<QTimer*>("awakeArtworkTimer");
-        const auto events = artwork.size();
-        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
-        QTest::qWait(500);
-        QCOMPARE(artwork.size(), events);
-        QVERIFY(bridge->selectInstance("one").value("ok").toBool());
-        QCoreApplication::processEvents();
-        bridge.reset();
-        QCoreApplication::processEvents();
-    }
-    void artworkRefreshTimerPausesAndResumesWithFocus()
-    {
-        Assets assets;
-        Bridge bridge(&assets, [](const QString&) { return true; }, [](const QString&, const QString&) { return QVariantMap{{"ok", true}}; });
-        auto* timer = bridge.findChild<QTimer*>("awakeArtworkTimer");
-        QVERIFY(timer);
-        QCOMPARE(timer->interval(), 60'000);
-        QVERIFY(!timer->isActive());
-        bridge.setArtworkFocused(true);
-        QVERIFY(timer->isActive());
-        bridge.setActive(false);
-        QVERIFY(!timer->isActive());
-        bridge.setActive(true);
-        QVERIFY(timer->isActive());
-        bridge.setArtworkFocused(false);
-        QVERIFY(!timer->isActive());
-        bridge.setArtworkFocused(true);
-        QVERIFY(timer->isActive());
     }
     void packRemindersArePerInstanceAndUpdateSelectionMustBeTrusted()
     {
@@ -2070,6 +2151,7 @@ static void writeFile(const QString& path, const QByteArray& bytes)
 #include "NativeTestAccounts.h"
 int main(int argc, char** argv)
 {
+    QStandardPaths::setTestModeEnabled(true);
     const auto original = QDir::currentPath();
     QDir().mkpath(original + "/.validation");
     QTemporaryDir data(original + "/.validation/awake-bridge-XXXXXX");

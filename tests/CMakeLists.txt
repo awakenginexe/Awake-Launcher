@@ -95,6 +95,7 @@ ecm_add_test(Commandline_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_M
     TEST_NAME Commandline)
 
 if(Launcher_ENABLE_AWAKE_WEB)
+    ecm_add_test(AwakeCovers_test.cpp LINK_LIBRARIES Launcher_logic Qt6::Test TEST_NAME AwakeCovers)
     ecm_add_test(AwakeWebPolicy_test.cpp ../launcher/awake/web/AwakeWebPolicy.cpp
         LINK_LIBRARIES Qt6::Core Qt6::Test TEST_NAME AwakeWebPolicy)
     target_include_directories(AwakeWebPolicy PRIVATE ${CMAKE_SOURCE_DIR}/launcher)
@@ -106,8 +107,13 @@ if(Launcher_ENABLE_AWAKE_WEB)
         set_tests_properties(AwakeIntegrationRelativeProfile PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;AWAKE_FRONTEND=widgets;AWAKE_TEST_RELATIVE_DATA_DIR=1;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts"
             TIMEOUT 60)
-        ecm_add_test(AwakeWebShell_test.cpp LINK_LIBRARIES Launcher_logic Qt6::Test Qt6::QuickWidgets TEST_NAME AwakeWebShell)
-        set_tests_properties(AwakeWebShell PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows" TIMEOUT 90)
+        ecm_add_test(AwakeWebShell_test.cpp LINK_LIBRARIES Launcher_logic Qt6::Test TEST_NAME AwakeWebShell)
+        set_tests_properties(AwakeWebShell PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows" TIMEOUT 120)
+        if(Launcher_WEB_ENGINE STREQUAL "webview2")
+            target_compile_definitions(AwakeWebShell PRIVATE AWAKE_WEBVIEW2)
+        endif()
+        # The launcher's manifest, so that windows behave here as they do in the launcher.
+        target_sources(AwakeWebShell PRIVATE "${CMAKE_BINARY_DIR}/program_info/${Launcher_APP_BINARY_NAME}.rc")
     endif()
 endif()
 
@@ -136,6 +142,7 @@ if(WIN32)
     ecm_add_test(AwakeTransactions_test.cpp LINK_LIBRARIES AwakeCore Qt6::Test TEST_NAME AwakeTransactions)
     target_include_directories(AwakeTransactions PRIVATE ${CMAKE_SOURCE_DIR}/launcher)
     target_link_libraries(AwakeTransactions advapi32)
-    set_tests_properties(AwakeTransactions PROPERTIES TIMEOUT 120)
+    # The durable 305-file case contributed 62 s to a 91 s run; a prior full run took 134 s.
+    set_tests_properties(AwakeTransactions PROPERTIES TIMEOUT 300)
 endif()
 set_tests_properties(AwakeIntegration PROPERTIES TIMEOUT 60)

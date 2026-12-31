@@ -14,10 +14,14 @@
  */
 
 #include "INISettingsObject.h"
+#include "FileSystem.h"
 #include "Setting.h"
 
 #include <QDebug>
 #include <QFile>
+#include <QThreadPool>
+#include <QThread>
+#include <QtConcurrentMap>
 
 INISettingsObject::INISettingsObject(QStringList paths, QObject* parent) : SettingsObject(parent)
 {
@@ -35,13 +39,15 @@ INISettingsObject::INISettingsObject(QStringList paths, QObject* parent) : Setti
     }
 
     m_filePath = first_path;
-    m_ini.loadFile(first_path);
+    m_loadedSuccessfully = m_ini.loadFile(first_path);
+    m_canSave = m_loadedSuccessfully || FS::isFileMissing(first_path);
 }
 
 INISettingsObject::INISettingsObject(QString path, QObject* parent) : SettingsObject(parent)
 {
     m_filePath = path;
-    m_ini.loadFile(path);
+    m_loadedSuccessfully = m_ini.loadFile(path);
+    m_canSave = m_loadedSuccessfully || FS::isFileMissing(path);
 }
 
 void INISettingsObject::setFilePath(const QString& filePath)
@@ -51,10 +57,14 @@ void INISettingsObject::setFilePath(const QString& filePath)
 
 bool INISettingsObject::reload()
 {
-    if (!m_ini.loadFile(m_filePath)) {
+    INIFile reloaded;
+    m_loadedSuccessfully = reloaded.loadFile(m_filePath);
+    m_canSave = m_loadedSuccessfully || FS::isFileMissing(m_filePath);
+    if (!m_loadedSuccessfully) {
         return false;
     }
 
+    m_ini.swap(reloaded);
     bool suspendSavePrev = m_suspendSave;
     bool doSavePrev = m_doSave;
 
@@ -81,6 +91,40 @@ void INISettingsObject::resumeSave()
     }
 }
 
+void INISettingsObject::resumeSaves(const QList<INISettingsObject*>& settings)
+{
+    struct Write {
+        QString path;
+        INIFile data;
+        bool ok = false;
+    };
+    QList<Write> writes;
+    QList<INISettingsObject*> owners;
+    for (auto* setting : settings) {
+        Q_ASSERT(setting->m_suspendSave);
+        setting->m_suspendSave = false;
+        if (!setting->m_doSave) continue;
+        setting->m_doSave = false;
+        writes.append({setting->m_filePath, setting->m_ini});
+        owners.append(setting);
+    }
+    if (writes.isEmpty()) return;
+    // Only independent files and value copies go to workers. Publish no instances until sync completes.
+    QThreadPool pool;
+    pool.setMaxThreadCount(qBound(1, QThread::idealThreadCount(), 4));
+    QtConcurrent::blockingMap(&pool, writes, [](Write& write) { write.ok = write.data.saveFile(write.path); });
+    for (qsizetype i = 0; i < writes.size(); ++i)
+        owners[i]->recordSave(writes[i].ok);
+}
+
+void INISettingsObject::recordSave(bool success)
+{
+    if (success)
+        m_loadedSuccessfully = true;
+    if (!success)
+        emit saveFailed(tr("Settings could not be saved. Check folder access and available disk space before continuing."));
+}
+
 void INISettingsObject::changeSetting(const Setting& setting, QVariant value)
 {
     if (contains(setting.id())) {
@@ -102,11 +146,17 @@ void INISettingsObject::changeSetting(const Setting& setting, QVariant value)
 
 void INISettingsObject::doSave()
 {
+    if (!m_canSave) {
+        qWarning() << "Settings were not loaded safely, refusing to overwrite" << m_filePath;
+        recordSave(false);
+        return;
+    }
     if (m_suspendSave) {
         m_doSave = true;
     } else {
         qDebug() << "Saving INI settings to" << m_filePath;
-        m_ini.saveFile(m_filePath);
+        m_doSave = false;
+        recordSave(m_ini.saveFile(m_filePath));
     }
 }
 

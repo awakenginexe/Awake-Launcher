@@ -186,8 +186,8 @@ set(Launcher_LOGIN_CALLBACK_URL "https://github.com/awakenginexe/Awake-Launcher"
 set(Launcher_LEGACY_FMLLIBS_BASE_URL "https://files.prismlauncher.org/fmllibs/" CACHE STRING "URL for legacy (<=1.5.2) FML Libraries.")
 
 ######## Set version numbers ########
-set(Launcher_VERSION_MAJOR 3)
-set(Launcher_VERSION_MINOR 5)
+set(Launcher_VERSION_MAJOR 4)
+set(Launcher_VERSION_MINOR 0)
 set(Launcher_VERSION_PATCH 0)
 
 set(Launcher_VERSION_NAME "${Launcher_VERSION_MAJOR}.${Launcher_VERSION_MINOR}.${Launcher_VERSION_PATCH}")
@@ -296,7 +296,17 @@ set(Launcher_BUILD_TIMESTAMP "${TODAY}")
 ################################ 3rd Party Libs ################################
 
 # Find the required Qt parts
-option(Launcher_ENABLE_AWAKE_WEB "Use the bundled Vue frontend with Qt WebEngine" ON)
+option(Launcher_ENABLE_AWAKE_WEB "Use the bundled Vue frontend in an embedded browser" ON)
+if(MSVC)
+    set(AWAKE_DEFAULT_WEB_ENGINE webview2)
+else()
+    set(AWAKE_DEFAULT_WEB_ENGINE qtwebengine)
+endif()
+set(Launcher_WEB_ENGINE ${AWAKE_DEFAULT_WEB_ENGINE} CACHE STRING "Embedded browser for the Vue frontend: webview2 (Windows) or qtwebengine")
+set_property(CACHE Launcher_WEB_ENGINE PROPERTY STRINGS webview2 qtwebengine)
+if(NOT Launcher_WEB_ENGINE MATCHES "^(webview2|qtwebengine)$" OR (Launcher_WEB_ENGINE STREQUAL "webview2" AND NOT MSVC))
+    message(FATAL_ERROR "Launcher_WEB_ENGINE=${Launcher_WEB_ENGINE} is not available on this platform")
+endif()
 if(Launcher_QT_VERSION_MAJOR EQUAL 6)
     set(QT_VERSION_MAJOR 6)
     find_package(
@@ -319,7 +329,9 @@ if(Launcher_QT_VERSION_MAJOR EQUAL 6)
     )
     find_package(Qt6 COMPONENTS DBus HINTS /opt/qt/*/*/lib/cmake)
     list(APPEND Launcher_QT_DBUS Qt6::DBus)
-    if(Launcher_ENABLE_AWAKE_WEB)
+    if(Launcher_ENABLE_AWAKE_WEB AND Launcher_WEB_ENGINE STREQUAL "webview2")
+        find_package(unofficial-webview2 CONFIG REQUIRED)
+    elseif(Launcher_ENABLE_AWAKE_WEB)
         find_package(Qt6 6.8 REQUIRED COMPONENTS WebEngineWidgets WebChannel)
     endif()
 else()

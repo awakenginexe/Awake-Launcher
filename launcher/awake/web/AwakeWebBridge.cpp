@@ -4,6 +4,7 @@
 #include <QFutureWatcher>
 #include <QtConcurrentRun>
 #include <QUuid>
+#include "AwakeCovers.h"
 #include "AwakeSkinManager.h"
 #include "AwakeWebAssets.h"
 #include "AwakeWebPolicy.h"
@@ -20,7 +21,6 @@
 #include "InstanceImportTask.h"
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui/dialogs/ProgressDialog.h"
-#include "awake/InstanceArtwork.h"
 #include "icons/IconList.h"
 #include "minecraft/Component.h"
 #include "minecraft/MinecraftInstance.h"
@@ -47,7 +47,6 @@
 namespace Awake::Web {
 namespace {
 QVariantMap success() { return {{"ok", true}}; }
-struct ArtworkResult { QByteArray png; QString path; QString error; bool fallback = false; };
 QString componentVersion(const ComponentPtr& component)
 {
     if (!component) return {};
@@ -69,17 +68,16 @@ Bridge::Bridge(Assets* assets, Select select, Action action, QObject* parent, Gp
     connect(m_skins, &Skins::finished, this, &Bridge::catalogFinished);
     connect(m_skins, &Skins::changed, this, &Bridge::scheduleState);
     connect(m_skins, &Skins::modalChanged, this, &Bridge::setModalActive);
-    m_artworkTimer = new QTimer(this);
-    m_artworkTimer->setObjectName("awakeArtworkTimer");
-    m_artworkTimer->setInterval(60'000);
+    m_covers = new Covers(APPLICATION->dataRoot() + "/cache/awake-covers", this);
+    if (assets) assets->setCovers([covers = QPointer(m_covers)](const QString& path, const Assets::Reply& reply) {
+        if (covers) covers->fetch(path, reply);
+        else reply({}, {});
+    });
     m_playtimeTimer = new QTimer(this);
     m_playtimeTimer->setObjectName("awakePlaytimeTimer");
     m_playtimeTimer->setSingleShot(true);
     m_playtimeTimer->setInterval(10'000);
     connect(m_playtimeTimer, &QTimer::timeout, this, &Bridge::scheduleState);
-    connect(m_artworkTimer, &QTimer::timeout, this, [this] {
-        if (m_active && m_artworkFocused && !m_artworkId.isEmpty()) loadArtwork(m_artworkId);
-    });
     connect(m_packCatalog, &PackCatalog::finished, this, &Bridge::catalogFinished);
     m_instanceEditor = new InstanceEditor(assets, this);
     connect(m_instanceEditor, &InstanceEditor::changed, this, &Bridge::editorChanged);
@@ -100,28 +98,19 @@ Bridge::Bridge(Assets* assets, Select select, Action action, QObject* parent, Gp
     connect(APPLICATION->accounts(), &AccountList::defaultAccountChanged, this, [this] { scheduleState(); });
     connect(APPLICATION->accounts(), &AccountList::listChanged, this, [this] { scheduleState(); });
     connect(APPLICATION->settings(), &SettingsObject::SettingChanged, this, [this](const Setting& setting, QVariant value) {
-        if (setting.id() == "SelectedInstance" && value.toString() != m_artworkId)
-            invalidateArtwork();
         if (QStringList{"SelectedInstance", "AwakeReduceMotion", "AwakeCompactLibrary", "AwakePinnedInstances", "InstSortMode", "Language"}.contains(setting.id()))
             scheduleState();
     });
     connect(APPLICATION->icons(), &IconList::iconUpdated, this, [this](const QString& key) {
-        if (!m_active || !m_assets) return;
-        for (auto it = m_icons.begin(); it != m_icons.end();) {
-            if (it.value().first == key) {
-                m_assets->removeImage(it.value().second);
-                it = m_icons.erase(it);
-            } else {
-                ++it;
-            }
-        }
+        if (!m_assets || !m_icons.contains(key)) return;
+        m_assets->removeImage(m_icons.take(key));
         scheduleState();
     });
     observeInstances();
     connect(APPLICATION, &Application::awakeUpdateStateChanged, this, [this] { scheduleState(); });
 }
 
-Bridge::~Bridge() { if (m_canceled) m_canceled->store(true); }
+Bridge::~Bridge() = default;
 QVariantMap Bridge::skinState(const QString& accountId) { return m_skins->state(accountId); }
 QVariantMap Bridge::skinCommand(const QString& requestId, const QString& accountId, const QString& command, const QVariantMap& payload)
 {
@@ -138,36 +127,36 @@ void Bridge::observeInstances()
         m_observed.insert(instance);
         auto* profile = instance->getPackProfile();
         if (profile) {
-            // The Prism component model is lazily loaded. Load its local list once; snapshot reads only the model.
-            if (profile->rowCount() == 0 && !profile->getCurrentTask()) {
-                if (auto result = profile->reload(Net::Mode::Offline); !result)
-                    qWarning() << "Awake component list could not be loaded:" << instance->id() << result.error();
-            }
+            if (auto result = profile->loadForLibrary(); !result)
+                qWarning() << "Awake component list could not be loaded:" << instance->id() << result.error();
             connect(profile, &QAbstractItemModel::modelReset, this, [this] { scheduleState(); });
             connect(profile, &QAbstractItemModel::dataChanged, this, [this] { scheduleState(); });
             connect(profile, &QAbstractItemModel::rowsInserted, this, [this] { scheduleState(); });
             connect(profile, &QAbstractItemModel::rowsRemoved, this, [this] { scheduleState(); });
         }
-        connect(instance, &BaseInstance::runningStatusChanged, this, [this] { scheduleState(); });
-        connect(instance, &QObject::destroyed, this, [this, instance] { m_observed.remove(instance); scheduleState(); });
+        connect(instance, &BaseInstance::runningStatusChanged, this, [this, instance](bool running) {
+            // The player may have taken screenshots.
+            if (!running) m_covers->refresh(instance->id());
+            scheduleState();
+        });
+        connect(instance, &QObject::destroyed, this, [this, instance, id = instance->id()] {
+            m_observed.remove(instance);
+            m_covers->refresh(id);
+            scheduleState();
+        });
     }
 }
 
-QString Bridge::iconUrl(MinecraftInstance* instance)
+QString Bridge::iconUrl(const QString& key)
 {
     if (!m_assets) return {};
-    const auto id = instance->id();
-    const auto key = instance->iconKey();
-    const auto cached = m_icons.value(id);
-    if (cached.first == key && !cached.second.isEmpty())
-        return cached.second;
-    m_assets->removeImage(cached.second);
+    if (auto cached = m_icons.constFind(key); cached != m_icons.cend()) return *cached;
     QByteArray png;
     QBuffer buffer(&png);
     buffer.open(QIODevice::WriteOnly);
     APPLICATION->icons()->getIcon(key).pixmap(64, 64).toImage().save(&buffer, "PNG");
     const auto url = m_assets->putImage(png);
-    m_icons.insert(id, {key, url});
+    if (!url.isEmpty()) m_icons.insert(key, url);
     return url;
 }
 
@@ -176,7 +165,8 @@ QVariantMap Bridge::snapshot()
     QVariantList list;
     auto* instances = APPLICATION->instances();
     const auto pins = APPLICATION->settings()->get("AwakePinnedInstances").toStringList();
-    QSet<QString> liveIds;
+    list.reserve(instances->count());
+    QSet<QString> liveIds, liveIcons;
     bool running = false;
     for (int i = 0; i < instances->count(); ++i) {
         auto* instance = instances->at(i);
@@ -185,7 +175,12 @@ QVariantMap Bridge::snapshot()
         liveIds.insert(data.id);
         data.name = instance->name();
         data.group = instances->getInstanceGroup(data.id);
-        data.iconUrl = iconUrl(instance);
+        const auto icon = instance->iconKey();
+        liveIcons.insert(icon);
+        data.iconUrl = iconUrl(icon);
+        const auto cover = m_covers->cover(data.id, instance->instanceRoot(), [instance] { return instance->gameRoot(); });
+        data.coverUrl = cover.url;
+        data.customCover = cover.custom;
         data.pinned = pins.contains(data.id);
         data.canLaunch = instance->canLaunch();
         data.managerLinked = instance->isManagerLinked() && !instance->isManagerShared();
@@ -213,8 +208,8 @@ QVariantMap Bridge::snapshot()
     if (m_active && running) m_playtimeTimer->start();
     else m_playtimeTimer->stop();
     for (auto it = m_icons.begin(); it != m_icons.end();) {
-        if (!liveIds.contains(it.key())) {
-            if (m_assets) m_assets->removeImage(it.value().second);
+        if (!liveIcons.contains(it.key())) {
+            if (m_assets) m_assets->removeImage(it.value());
             it = m_icons.erase(it);
         } else ++it;
     }
@@ -355,9 +350,7 @@ void Bridge::scheduleState()
     QTimer::singleShot(0, this, [this] {
         m_stateScheduled = false;
         if (!m_active) return;
-        const auto state = snapshot();
-        emit stateChanged(state);
-        requestArtwork(state.value("selectedId").toString());
+        emit stateChanged(snapshot());
     });
 }
 
@@ -372,7 +365,6 @@ QVariantMap Bridge::selectInstance(const QString& id)
     if (!m_active || m_actionPending) return fail("selectInstance", tr("Finish the current native action first."));
     if (!APPLICATION->instances()->getInstanceById(id)) return fail("selectInstance", tr("This instance no longer exists."));
     if (!m_select(id)) return fail("selectInstance", tr("The instance could not be selected."));
-    invalidateArtwork();
     scheduleState();
     return success();
 }
@@ -599,6 +591,15 @@ QVariantMap Bridge::packVersions(const QString& requestId, const QString& provid
     return success();
 }
 
+QVariantMap Bridge::packDetails(const QString& requestId, const QString& provider, const QString& packId)
+{
+    if (!m_active || requestId.isEmpty() || requestId.size() > 64 || packId.isEmpty() || packId.size() > 256 ||
+        !QStringList{"modrinth", "curseforge", "atlauncher", "ftb", "ftb-legacy", "ftb-app", "technic"}.contains(provider))
+        return {{"ok", false}, {"error", tr("Invalid pack selection.")}};
+    m_packCatalog->details(requestId, provider, packId);
+    return success();
+}
+
 QVariantMap Bridge::instancePackVersions(const QString& requestId, const QString& id)
 {
     auto* instance = APPLICATION->instances()->getInstanceById(id);
@@ -786,6 +787,36 @@ QVariantMap Bridge::browseArchive(const QString& requestId)
     return success();
 }
 
+QVariantMap Bridge::coverCommand(const QString& requestId, const QString& instanceId, const QString& command)
+{
+    const auto* instance = APPLICATION->instances()->getInstanceById(instanceId);
+    if (!m_active || m_actionPending || m_modalActive || requestId.isEmpty() || requestId.size() > 64 || !instance || (command != "browse" && command != "reset"))
+        return {{"ok", false}, {"error", tr("Finish the current native action first.")}};
+    if (instance->isManagerLinked()) return {{"ok", false}, {"error", tr("Files of this instance are managed in Awake Modpack Manager.")}};
+    m_actionPending = true;
+    QTimer::singleShot(0, this, [this, requestId, instanceId, command, root = instance->instanceRoot()] {
+        const auto finish = [this, requestId, instanceId](bool ok, const QString& error) {
+            m_actionPending = false;
+            m_covers->refresh(instanceId);
+            scheduleState();
+            emit catalogFinished(requestId, ok ? QVariantMap{{"ok", true}} : QVariantMap{{"ok", false}, {"error", error}});
+        };
+        if (command == "reset") return finish(Covers::reset(root), tr("The cover image is in use. Try again."));
+        setModalActive(true);
+        const auto file = QFileDialog::getOpenFileName(nullptr, tr("Choose a cover image"), {}, tr("Images (*.png *.jpg *.jpeg *.webp *.bmp)"));
+        setModalActive(false);
+        if (file.isEmpty()) {
+            m_actionPending = false;
+            emit catalogFinished(requestId, {{"ok", true}, {"canceled", true}});
+            return;
+        }
+        QtConcurrent::run([root, file] { return Covers::setCustom(root, file); }).then(this, [finish](bool stored) {
+            finish(stored, tr("This image could not be used. Choose a PNG, JPEG or WebP picture."));
+        });
+    });
+    return success();
+}
+
 QVariantMap Bridge::localInstances(const QString& requestId, const QString& source, bool browse)
 {
     const QSet<QString> sources{"auto", "curseforge", "atlauncher", "prism", "multimc", "ftb", "custom"};
@@ -872,48 +903,16 @@ QVariantMap Bridge::instanceCommand(const QString& id, const QString& command, c
 
 void Bridge::frontendReady()
 {
+    // The connected page already subscribed and fetched a complete snapshot before this call.
     emit ready();
-    if (!m_artworkUrl.isEmpty() && !m_artworkId.isEmpty() &&
-        m_artworkId == APPLICATION->settings()->get("SelectedInstance").toString())
-        emit artworkChanged(m_artworkId, m_artworkUrl, {});
-    scheduleState();
 }
 
 void Bridge::setActive(bool active)
 {
+    if (m_active == active) return;
     m_active = active;
-    if (!active) {
-        m_artworkTimer->stop();
-        m_playtimeTimer->stop();
-        if (m_canceled) m_canceled->store(true);
-        ++m_artworkGeneration;
-    } else {
-        scheduleState();
-        if (m_artworkFocused) {
-            const auto id = APPLICATION->settings()->get("SelectedInstance").toString();
-            if (id == m_artworkId && m_artworkUrl.isEmpty()) loadArtwork(id);
-            else requestArtwork(id);
-            m_artworkTimer->start();
-        }
-    }
-}
-
-void Bridge::setArtworkFocused(bool focused)
-{
-    if (m_artworkFocused == focused) return;
-    m_artworkFocused = focused;
-    if (!focused) {
-        m_artworkTimer->stop();
-        if (m_canceled) m_canceled->store(true);
-        ++m_artworkGeneration;
-        return;
-    }
-    if (m_active) {
-        const auto id = APPLICATION->settings()->get("SelectedInstance").toString();
-        if (id == m_artworkId && m_artworkUrl.isEmpty()) loadArtwork(id);
-        else requestArtwork(id);
-        m_artworkTimer->start();
-    }
+    if (active) scheduleState();
+    else m_playtimeTimer->stop();
 }
 
 void Bridge::setModalActive(bool active)
@@ -922,67 +921,5 @@ void Bridge::setModalActive(bool active)
     m_modalActive = active;
     emit modalChanged(active);
     scheduleState();
-}
-
-void Bridge::requestArtwork(const QString& id)
-{
-    if (!m_assets || !m_active || !m_artworkFocused) return;
-    if (!id.isEmpty() && id == m_artworkId) return;
-    m_artworkId = id;
-    m_artworkPath.clear();
-    m_assets->removeImage(m_artworkUrl);
-    m_artworkUrl.clear();
-    if (id.isEmpty()) return;
-    loadArtwork(id);
-}
-
-void Bridge::loadArtwork(const QString& id)
-{
-    if (!m_assets || !m_active || !m_artworkFocused || id.isEmpty() || id != m_artworkId) return;
-    if (m_canceled) m_canceled->store(true);
-    const auto previousPath = m_artworkPath;
-    const auto generation = ++m_artworkGeneration;
-    auto* instance = APPLICATION->instances()->getInstanceById(id);
-    if (!instance) return;
-    const auto gameRoot = instance->gameRoot();
-    auto canceled = std::make_shared<std::atomic_bool>(false);
-    m_canceled = canceled;
-    auto* watcher = new QFutureWatcher<ArtworkResult>(this);
-    connect(watcher, &QFutureWatcher<ArtworkResult>::finished, this, [this, watcher, generation, id] {
-        const auto result = watcher->result();
-        watcher->deleteLater();
-        if (!m_active || !m_assets || generation != m_artworkGeneration || id != m_artworkId || !APPLICATION->instances()->getInstanceById(id)) return;
-        if (result.png.isEmpty() && !result.fallback) return;
-        const auto previousUrl = m_artworkUrl;
-        m_artworkPath = result.path;
-        m_artworkUrl = result.fallback ? QStringLiteral("awake://ui/assets/minecraft-background.png") : m_assets->putImage(result.png);
-        if (m_artworkUrl == previousUrl) return;
-        if (previousUrl.startsWith("awake://ui/images/")) m_assets->removeImage(previousUrl);
-        emit artworkChanged(id, m_artworkUrl, result.error);
-    });
-    watcher->setFuture(QtConcurrent::run([gameRoot, canceled, previousPath] {
-        ArtworkResult result;
-        const auto artwork = Awake::loadArtwork(gameRoot, previousPath, canceled);
-        if (canceled->load()) return result;
-        if (artwork.image.isNull()) {
-            result.error = QObject::tr("The bundled artwork fallback could not be loaded.");
-            return result;
-        }
-        result.fallback = artwork.path.startsWith(":/");
-        if (result.fallback) return result;
-        result.path = artwork.path;
-        QBuffer buffer(&result.png);
-        buffer.open(QIODevice::WriteOnly);
-        if (!artwork.image.save(&buffer, "PNG")) result.error = QObject::tr("The screenshot could not be prepared for display.");
-        return result;
-    }));
-}
-
-void Bridge::invalidateArtwork()
-{
-    if (m_canceled) m_canceled->store(true);
-    ++m_artworkGeneration;
-    m_artworkId.clear();
-    m_artworkPath.clear();
 }
 }  // namespace Awake::Web

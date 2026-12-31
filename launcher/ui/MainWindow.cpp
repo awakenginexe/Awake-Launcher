@@ -146,6 +146,7 @@
 #include "awake/LibraryWidget.h"
 #ifdef AWAKE_WEB_ENABLED
 #include "awake/web/AwakeWebBridge.h"
+#include "awake/web/AwakeWebEngine.h"
 #include "awake/web/AwakePackCatalog.h"
 #include "awake/web/AwakeWebPolicy.h"
 #include "InstanceImportTask.h"
@@ -303,7 +304,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
         view->setSelectionMode(QAbstractItemView::SingleSelection);
         // FIXME: leaks ListViewDelegate
         auto delegate = new Awake::LibraryDelegate(this);
-        delegate->bindMetadata(APPLICATION->instances());
+        if (!m_webMode) delegate->bindMetadata(APPLICATION->instances());
         view->setItemDelegate(delegate);
         view->setFrameShape(QFrame::NoFrame);
         // do not show ugly blue border on the mac
@@ -337,7 +338,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 
         proxymodel = new InstanceProxyModel(this);
         proxymodel->setSourceModel(APPLICATION->instances());
-        proxymodel->sort(0);
+        if (!m_webMode) proxymodel->sort(0);
         connect(proxymodel, &InstanceProxyModel::dataChanged, this, &MainWindow::instanceDataChanged);
 
         view->setModel(proxymodel);
@@ -504,8 +505,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     retranslateUi();
     ui->mainToolBar->hide();
     ui->instanceToolBar->hide();
-    setMinimumSize(m_webMode ? QSize(1320, 780) : QSize(900, 620));
-    resize(m_webMode ? QSize(1320, 780) : QSize(1024, 580));
+    setMinimumSize(m_webMode ? QSize(960, 600) : QSize(900, 620));
+    resize((m_webMode ? QSize(1320, 820) : QSize(1024, 620)).boundedTo(screen()->availableSize()));
 
 #if defined(Q_OS_WIN)
     setWindowFlags(Qt::FramelessWindowHint | Qt::Window);
@@ -547,6 +548,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 }
 
 #ifdef AWAKE_WEB_ENABLED
+void MainWindow::offerWebRuntime()
+{
+    auto* box = new QMessageBox(QMessageBox::Information, tr("Microsoft Edge WebView2 is missing"),
+                                tr("Awake Launcher shows its interface with Microsoft Edge WebView2, which is not on this PC.\n\nInstall it from Microsoft, then start the launcher again. "
+                                   "Until then you can play and manage your instances in the basic interface."), QMessageBox::NoButton, this);
+    box->setObjectName("awakeWebRuntimeMissing");
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->addButton(tr("Not now"), QMessageBox::RejectRole);
+    auto* install = box->addButton(tr("Get WebView2"), QMessageBox::AcceptRole);
+    box->setDefaultButton(install);
+    connect(install, &QPushButton::clicked, this, [] { DesktopServices::openUrl(QUrl("https://go.microsoft.com/fwlink/p/?LinkId=2124703")); });
+    box->open();
+}
+
 void MainWindow::showWidgetFrontend(const QString& reason)
 {
     if (!m_webMode) return;
@@ -556,7 +571,10 @@ void MainWindow::showWidgetFrontend(const QString& reason)
     m_webShell->hide();
     setMinimumSize(900, 620);
     const bool compact = APPLICATION->settings()->get("AwakeCompactLibrary").toBool();
-    if (auto* delegate = dynamic_cast<Awake::LibraryDelegate*>(view->itemDelegate())) delegate->setCompact(compact);
+    if (auto* delegate = dynamic_cast<Awake::LibraryDelegate*>(view->itemDelegate())) {
+        delegate->bindMetadata(APPLICATION->instances());
+        delegate->setCompact(compact);
+    }
     view->setCompact(compact);
     m_library->setViewMode(compact);
     m_library->setSortMode(APPLICATION->settings()->get("InstSortMode").toString());
@@ -570,6 +588,7 @@ void MainWindow::showWidgetFrontend(const QString& reason)
         qWarning() << reason;
         statusBar()->showMessage(reason);
     }
+    if (!Awake::Web::Engine::runtimeInstalled()) offerWebRuntime();
     view->setFocus();
 }
 
@@ -917,7 +936,7 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
             return false;
         }
 
-        const int border = 8;
+        const int border = qRound(8 * devicePixelRatioF());
         RECT winrect;
         GetWindowRect(msg->hwnd, &winrect);
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import LoadingSkeleton from './LoadingSkeleton.vue';
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import ThemedSelect from './ThemedSelect.vue';
 import type { MessageKey } from '../i18n/catalogs.ts';
 import type { InstalledPack } from '../features/library/packUpdates.ts';
 import type { CatalogResult, PackVersion } from '../bridge/catalog.ts';
@@ -20,6 +21,9 @@ const loading = ref(false);
 const error = ref('');
 const reminders = ref(props.pack.reminders);
 const skippedVersion = ref(props.pack.skippedVersion);
+const options = computed(() => versions.value.map(item => ({
+  value: item.id, label: [item.name, item.minecraft, item.loader].filter(Boolean).join(' · ') + (item.id === props.pack.versionId ? ` (${props.t('packInstalled')})` : ''),
+})));
 let closed = false;
 onUnmounted(() => { closed = true; });
 async function check() {
@@ -53,26 +57,23 @@ onMounted(check);
 </script>
 
 <template>
-  <section class="pack-version-section" :aria-busy="loading">
+  <section class="editor-block pack-version-section" :aria-busy="loading">
+    <div class="pack-version-heading"><div class="row-copy"><h3>{{ pack.name }}</h3><p class="secondary">{{ t('packInstalled') }}: {{ pack.versionName || pack.versionId }}</p></div><button type="button" class="button pack-check" :disabled="loading" @click="check">{{ t('packCheckUpdates') }}</button></div>
     <LoadingSkeleton v-if="loading && !versions.length" :label="t('working')" :rows="1" />
-    <div class="editor-toolbar"><div class="editor-file-copy"><strong>{{ pack.name }}</strong><p>{{ t('packInstalled') }}: {{ pack.versionName || pack.versionId }}</p></div><button class="btn-subtle" :disabled="loading" @click="check">{{ t('packCheckUpdates') }}</button></div>
-    <label :for="`pack-version-${id}`">{{ t('packVersion') }}</label>
-    <div class="editor-toolbar">
-      <select :id="`pack-version-${id}`" v-model="selected" class="glass-input" :disabled="loading || !versions.length">
-        <option v-for="version in versions" :key="version.id" :value="version.id">{{ [version.name, version.minecraft, version.loader].filter(Boolean).join(' · ') }}{{ version.id === pack.versionId ? ` (${t('packInstalled')})` : '' }}</option>
-      </select>
-      <button class="btn-primary" :disabled="loading || running || pack.requiresLink || !selected || selected === pack.versionId" @click="update">{{ t('packChangeVersion') }}</button>
+    <div v-else-if="versions.length" class="field-label"><label :for="`pack-version-${id}`">{{ t('packVersion') }}</label>
+      <div class="pack-version-tools"><ThemedSelect :id="`pack-version-${id}`" v-model="selected" :label="t('packVersion')" :options="options" :disabled="loading" /><button type="button" class="button button-primary pack-change" :disabled="loading || running || pack.requiresLink || !selected || selected === pack.versionId" @click="update">{{ t('packChangeVersion') }}</button></div>
     </div>
-    <p v-if="!loading && !versions.length && !error" class="editor-hint">{{ t('noPackVersions') }}</p>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <label class="editor-mod-toggle"><input type="checkbox" :checked="reminders" :disabled="loading" @change="setReminders(!reminders)" />{{ t('packRemindLaunch') }}</label>
-    <button v-if="skippedVersion && reminders" class="btn-subtle" :disabled="loading" @click="setReminders(true)">{{ t('packResetReminder') }}</button>
+    <p v-else-if="!error" class="hint">{{ t('noPackVersions') }}</p>
+    <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+    <label class="check"><input type="checkbox" :checked="reminders" :disabled="loading" @change="setReminders(!reminders)" />{{ t('packRemindLaunch') }}</label>
+    <button v-if="skippedVersion && reminders" type="button" class="button pack-reset-reminder" :disabled="loading" @click="setReminders(true)">{{ t('packResetReminder') }}</button>
   </section>
 </template>
 
 <style scoped>
-.pack-version-section { margin-bottom: 18px; padding-bottom: 18px; border-bottom: 1px solid var(--border-color); }
-.editor-toolbar { flex-wrap: wrap; }
-select { flex: 1; min-width: 0; max-width: 100%; }
-.editor-mod-toggle { display: flex; gap: 8px; margin-top: 12px; }
+.pack-version-heading { display: flex; align-items: flex-start; gap: 16px; }
+.pack-version-heading h3 { margin: 0; }
+.pack-version-tools { display: flex; gap: 10px; }
+.pack-version-tools > :deep(.select-trigger) { flex: 1; min-width: 0; }
+.pack-reset-reminder { justify-self: start; }
 </style>

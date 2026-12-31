@@ -241,6 +241,8 @@ class Application : public QApplication {
 
     // sets the fatal error message and m_status to Failed.
     void showFatalErrorMessage(const QString& title, const QString& content);
+    void showStorageWarning(const QString& message);
+    QStringList m_storageWarnings;
 
    private:
     void addRunningInstance();

@@ -5,14 +5,17 @@ export interface PackEntry {
   id: string; name: string; author: string; description: string; icon: string;
   downloads: string; minecraft: string; loader: string;
 }
-export interface PackVersion { id: string; name: string; minecraft: string; loader: string; versionNumber?: string }
+export interface PackVersion { id: string; name: string; minecraft: string; loader: string; versionNumber?: string; date?: string; releaseType?: string }
+export interface PackMediaItem { kind: 'image' | 'video'; url: string; title?: string; description?: string; videoUrl?: string }
+export interface PackBlock { type: 'heading' | 'paragraph' | 'list'; text?: string; items?: string[] }
+export interface PackDetails { summary?: string; blocks: PackBlock[]; media: PackMediaItem[]; links: { website?: string; source?: string; wiki?: string; issues?: string; discord?: string } }
 export interface MinecraftVersion { version: string; released: string; type: string; recommended: boolean }
 export interface LocalInstance {
   id: string; path: string; name: string; source: string; minecraft: string; loader: string; loaderVersion: string; error: string;
 }
 export interface CatalogResult {
   packs: PackEntry[]; versions: PackVersion[]; minecraftVersions: MinecraftVersion[]; hasMore: boolean;
-  archiveUrl?: string; fileName?: string;
+  archiveUrl?: string; fileName?: string; details?: PackDetails;
   localInstances?: LocalInstance[]; canceled?: boolean;
 }
 export interface RequestOptions {

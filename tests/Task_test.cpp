@@ -1,6 +1,7 @@
 #include <QTest>
 #include <QThread>
 #include <QTimer>
+#include <QStandardPaths>
 
 #include <tasks/ConcurrentTask.h>
 #include <tasks/MultipleOptionsTask.h>
@@ -135,6 +136,9 @@ class BigConcurrentTaskThread : public QThread {
 
 class TaskTest : public QObject {
     Q_OBJECT
+
+   public:
+    static void initMain() { QStandardPaths::setTestModeEnabled(true); }
 
    private slots:
     void canceledConcurrentParentCanRunNewWork()

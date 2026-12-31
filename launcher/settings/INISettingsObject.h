@@ -38,6 +38,9 @@ class INISettingsObject : public SettingsObject {
      */
     virtual QString filePath() const { return m_filePath; }
 
+    bool canSave() const { return m_canSave; }
+    bool loadedSuccessfully() const { return m_loadedSuccessfully; }
+
     /*!
      * \brief Sets the path to the INI file and reloads it.
      * \param filePath The INI file's new path.
@@ -48,6 +51,10 @@ class INISettingsObject : public SettingsObject {
 
     void suspendSave() override;
     void resumeSave() override;
+    static void resumeSaves(const QList<INISettingsObject*>& settings);
+
+   signals:
+    void saveFailed(const QString& message);
 
    protected slots:
     virtual void changeSetting(const Setting& setting, QVariant value) override;
@@ -56,8 +63,11 @@ class INISettingsObject : public SettingsObject {
    protected:
     virtual QVariant retrieveValue(const Setting& setting) override;
     void doSave();
+    void recordSave(bool success);
 
    protected:
     INIFile m_ini;
     QString m_filePath;
+    bool m_loadedSuccessfully = false;
+    bool m_canSave = false;
 };

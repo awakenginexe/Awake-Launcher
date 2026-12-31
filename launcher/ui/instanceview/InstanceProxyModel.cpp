@@ -93,6 +93,7 @@ void InstanceProxyModel::setPinnedOnly(bool pinnedOnly)
 
 bool InstanceProxyModel::filterAcceptsRow(int row, const QModelIndex& parent) const
 {
+    if (!m_pinnedOnly && m_searchQuery.isEmpty()) return true;
     const auto item = sourceModel()->index(row, 0, parent);
     if (m_pinnedOnly &&
         !APPLICATION->settings()->get("AwakePinnedInstances").toStringList().contains(item.data(InstanceList::InstanceIDRole).toString()))

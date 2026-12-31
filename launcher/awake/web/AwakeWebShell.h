@@ -5,19 +5,18 @@
 
 class QLabel;
 class QTimer;
-class QWebEngineView;
-class QWebEngineProfile;
-class QWebEnginePermission;
 class QEvent;
 namespace Awake::Web {
 class Bridge;
 class Assets;
+class Engine;
 class Shell final : public QWidget {
     Q_OBJECT
 public:
     explicit Shell(QWidget* parent = nullptr);
     ~Shell() override;
     Assets* assets() const { return m_assets; }
+    Engine* engine() const { return m_engine; }
     bool isReady() const { return m_ready; }
     void start(Bridge* bridge);
     void shutdown();
@@ -29,14 +28,10 @@ protected:
     void showEvent(QShowEvent* event) override;
     void hideEvent(QHideEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
-private slots:
-    void denyPermission(const QWebEnginePermission& permission);
 private:
-    void updateArtworkFocus();
     void repaintSoon();
-    QWebEngineProfile* m_profile;
-    QWebEngineView* m_view;
     Assets* m_assets;
+    Engine* m_engine;
     Bridge* m_bridge = nullptr;
     QLabel* m_loading;
     QTimer* m_timeout;

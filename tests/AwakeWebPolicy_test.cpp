@@ -11,7 +11,6 @@ private slots:
         QCOMPARE(resourcePath(QUrl("awake://ui/")), QString(":/awake-web/index.html"));
         QCOMPARE(resourcePath(QUrl("awake://ui/assets/app-123.js")), QString(":/awake-web/assets/app-123.js"));
         QCOMPARE(resourcePath(QUrl("awake://ui/qwebchannel.js")), QString(":/awake-web/qwebchannel.js"));
-        QCOMPARE(resourcePath(QUrl("awake://ui/assets/minecraft-background.png")), QString(":/backgrounds/awake-minecraft"));
         for (const auto& bad : {"file:///C:/secret.txt", "https://ui/assets/app.js", "awake://other/index.html",
                                "awake://user:pass@ui/index.html", "awake://ui:42/index.html", "awake://ui/../secret",
                                "awake://ui/assets/%2e%2e/secret", "awake://ui/assets/%252e%252e/secret", "awake://ui/assets/a%2fb.js",
@@ -21,6 +20,10 @@ private slots:
         QVERIFY(internalUrl(QUrl("awake://ui/images/0123456789abcdef.png")));
         QVERIFY(!internalUrl(QUrl("awake://ui/images/../../secret.png")));
         QVERIFY(!internalUrl(QUrl("awake://ui/images/secret.png")));
+        QVERIFY(internalUrl(QUrl("awake://ui/covers/0123456789abcdef0123456789abcdef-12/640.webp")));
+        for (const auto* bad : {"awake://ui/covers/0123456789abcdef0123456789abcdef-12/641.webp", "awake://ui/covers/pack-1/640.webp",
+                                "awake://ui/covers/0123456789abcdef0123456789abcdef-1/../640.webp", "awake://ui/covers/0123456789abcdef0123456789abcdef-1%2f640.webp"})
+            QVERIFY2(!internalUrl(QUrl(bad)), bad);
     }
     void commandBoundary()
     {
@@ -56,7 +59,8 @@ private slots:
         instance.lastTimePlayed = 12;
         instance.totalTimePlayed = 42;
         auto dto = instanceDto(instance);
-        QCOMPARE(dto.size(), 16);
+        QCOMPARE(dto.size(), 18);
+        QVERIFY(dto.contains("coverUrl") && !dto.value("customCover").toBool());
         QCOMPARE(dto.value("managerLinked").toBool(), false);
         instance.managerLinked = true;
         QVERIFY(instanceDto(instance).value("managerLinked").toBool());

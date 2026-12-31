@@ -36,11 +36,11 @@ void paintPanel(QPainter& painter, const QRectF& bounds)
 {
     painter.setRenderHint(QPainter::Antialiasing);
     QLinearGradient glass(bounds.topLeft(), bounds.bottomLeft());
-    glass.setColorAt(0.0, QColor(19, 34, 58, 226));
-    glass.setColorAt(0.5, QColor(13, 24, 42, 232));
-    glass.setColorAt(1.0, QColor(9, 17, 31, 238));
+    glass.setColorAt(0.0, QColor(30, 33, 37, 246));
+    glass.setColorAt(0.5, QColor(25, 27, 31, 248));
+    glass.setColorAt(1.0, QColor(23, 25, 28, 250));
     painter.setBrush(glass);
-    painter.setPen(QPen(QColor(255, 255, 255, 48), 1));
+    painter.setPen(QPen(QColor(255, 255, 255, 30), 1));
     painter.drawRoundedRect(bounds.adjusted(.5, .5, -.5, -.5), 18, 18);
     painter.setBrush(Qt::NoBrush);
     painter.setPen(QPen(QColor(255, 255, 255, 22), 1));
@@ -50,10 +50,10 @@ void paintPanel(QPainter& painter, const QRectF& bounds)
 void paintClose(QPainter& painter, const QRectF& bounds, const QPushButton* button)
 {
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setBrush(QColor(button->isDown() ? "#15243a" : button->underMouse() ? "#29456e" : "#1c2e4c"));
-    painter.setPen(QPen(QColor(button->hasFocus() ? "#94baff" : "#3a5177"), button->hasFocus() ? 2 : 1));
+    painter.setBrush(QColor(button->isDown() ? "#1e2125" : button->underMouse() ? "#30353b" : "#262a2f"));
+    painter.setPen(QPen(QColor(button->hasFocus() ? "#3db4ff" : "#4a5058"), button->hasFocus() ? 2 : 1));
     painter.drawRoundedRect(bounds.adjusted(1, 1, -1, -1), 8, 8);
-    painter.setPen(QPen(QColor("#eaf2ff"), 2, Qt::SolidLine, Qt::RoundCap));
+    painter.setPen(QPen(QColor("#eceef0"), 2, Qt::SolidLine, Qt::RoundCap));
     const auto center = bounds.center();
     painter.drawLine(center + QPointF(-4.5, -4.5), center + QPointF(4.5, 4.5));
     painter.drawLine(center + QPointF(-4.5, 4.5), center + QPointF(4.5, -4.5));
@@ -64,27 +64,27 @@ QString popupStyleSheet()
     const auto regularFont = Awake::useRegularUiFont();
     return QStringLiteral(
         "QWidget { font-family: K2D; %1 }"
-        "QWidget#awakePopupPanel { background: transparent; border: none; border-radius: 18px; color: #eef4ff; }"
-        "QLabel { color: #dce7f9; background: transparent; }"
-        "QLabel[role=title] { font-size: 22px; font-weight: %2; color: #f3f7ff; }"
-        "QLabel[role=muted] { color: #b0bfd5; }"
-        "QLineEdit, QComboBox { color: #eef4ff; background: #08101d; border: 1px solid #3a5177; border-radius: 8px; padding: 9px 12px; font-size: 14px; selection-background-color: #326bc9; selection-color: #ffffff; }"
-        "QLineEdit:focus, QComboBox:focus { border: 2px solid #94baff; padding: 8px 11px; }"
+        "QWidget#awakePopupPanel { background: transparent; border: none; border-radius: 18px; color: #eceef0; }"
+        "QLabel { color: #d5d9dd; background: transparent; }"
+        "QLabel[role=title] { font-size: 22px; font-weight: %2; color: #eceef0; }"
+        "QLabel[role=muted] { color: #a5abb3; }"
+        "QLineEdit, QComboBox { color: #eceef0; background: #0f1113; border: 1px solid #4a5058; border-radius: 8px; padding: 9px 12px; font-size: 14px; selection-background-color: #1f6a99; selection-color: #ffffff; }"
+        "QLineEdit:focus, QComboBox:focus { border: 2px solid #3db4ff; padding: 8px 11px; }"
         "QComboBox::drop-down { border: none; width: 28px; }"
-        "QComboBox QAbstractItemView { color: #eef4ff; background: #08101d; border: 1px solid #3a5177; selection-background-color: #1c2e4c; selection-color: #eef4ff; outline: 0; padding: 4px; }"
-        "QCheckBox { color: #dce7f9; spacing: 8px; font-size: 13px; background: transparent; }"
-        "QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #3a5177; background: #08101d; }"
-        "QCheckBox::indicator:checked { background: #326bc9; border-color: #6a9ced; }"
-        "QPlainTextEdit { color: #dbeafe; background: #070e1b; border: 1px solid #2a3e60; border-radius: 8px; padding: 10px; font-family: Consolas, monospace; font-size: 12px; selection-background-color: #326bc9; selection-color: #ffffff; }"
-        "QPushButton, QPushButton:default { font-weight: %3; color: #eaf2ff; background: #1c2e4c; border: 1px solid #3a5177; border-radius: 8px; padding: 9px 15px; }"
-        "QPushButton:hover { background: #29456e; border-color: #6085bd; }"
-        "QPushButton:focus { border: 2px solid #94baff; padding: 8px 14px; }"
-        "QPushButton:disabled { color: #91a2bb; background: #15243a; border-color: #293c56; }"
-        "QPushButton[primary=true] { background: #326bc9; border-color: #6a9ced; color: white; }"
-        "QPushButton[primary=true]:hover { background: #3872d2; }"
+        "QComboBox QAbstractItemView { color: #eceef0; background: #0f1113; border: 1px solid #4a5058; selection-background-color: #262a2f; selection-color: #eceef0; outline: 0; padding: 4px; }"
+        "QCheckBox { color: #d5d9dd; spacing: 8px; font-size: 13px; background: transparent; }"
+        "QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #4a5058; background: #0f1113; }"
+        "QCheckBox::indicator:checked { background: #3db4ff; border-color: #3db4ff; }"
+        "QPlainTextEdit { color: #d5d9dd; background: #0f1113; border: 1px solid #2b2f34; border-radius: 8px; padding: 10px; font-family: Consolas, monospace; font-size: 12px; selection-background-color: #1f6a99; selection-color: #ffffff; }"
+        "QPushButton, QPushButton:default { font-weight: %3; color: #eceef0; background: #262a2f; border: 1px solid #4a5058; border-radius: 8px; padding: 9px 15px; }"
+        "QPushButton:hover { background: #30353b; border-color: #5a616a; }"
+        "QPushButton:focus { border: 2px solid #3db4ff; padding: 8px 14px; }"
+        "QPushButton:disabled { color: #757c85; background: #1e2125; border-color: #2b2f34; }"
+        "QPushButton[primary=true] { background: #3db4ff; border-color: #3db4ff; color: #04121c; }"
+        "QPushButton[primary=true]:hover { background: #66c5ff; }"
         "QScrollArea { background: transparent; border: none; }"
         "QWidget#downloadRows { background: transparent; }"
-        "QFrame#downloadRow { background: #14223a; border: 1px solid #293c5a; border-radius: 10px; }")
+        "QFrame#downloadRow { background: #1e2125; border: 1px solid #2b2f34; border-radius: 10px; }")
         .arg(regularFont ? QStringLiteral("font-weight: 400;") : QString{})
         .arg(600)
         .arg(regularFont ? 500 : 400);
@@ -185,18 +185,18 @@ protected:
                 dialog->setStyleSheet(popupStyleSheet() + QStringLiteral(
                     "QMessageBox, QInputDialog { background: transparent; border: none; }"
                     "QLabel { font-size: 13px; }"
-                    "QLabel#awakeDialogTitle { font-size: 17px; font-weight: 600; color: #f3f7ff; }"
+                    "QLabel#awakeDialogTitle { font-size: 17px; font-weight: 600; color: #eceef0; }"
                     "QPushButton { min-width: 64px; }"
-                    "QPushButton:default { background: #326bc9; border-color: #6a9ced; color: white; }"
-                    "QPushButton:default:hover { background: #3872d2; }"
-                    "QTextEdit { color: #dbeafe; background: #070e1b; border: 1px solid #2a3e60; border-radius: 8px; }"));
+                    "QPushButton:default { background: #3db4ff; border-color: #3db4ff; color: #04121c; }"
+                    "QPushButton:default:hover { background: #66c5ff; }"
+                    "QTextEdit { color: #d5d9dd; background: #0f1113; border: 1px solid #2b2f34; border-radius: 8px; }"));
             } else {
                 // The launcher theme already styles their controls; only the window itself changes.
                 dialog->setWindowFlags(dialog->windowFlags() | Qt::FramelessWindowHint);
                 dialog->setProperty("awakeGlass", true);
                 dialog->setStyleSheet(dialog->styleSheet() + QStringLiteral(
                     "QDialog[awakeGlass=\"true\"] { background: transparent; border: none; }"
-                    "QLabel#awakeDialogTitle { font-size: 17px; font-weight: 600; color: #f3f7ff; background: transparent; }"));
+                    "QLabel#awakeDialogTitle { font-size: 17px; font-weight: 600; color: #eceef0; background: transparent; }"));
                 auto* close = new PopupCloseButton(dialog);
                 close->setObjectName(QStringLiteral("awakeDialogClose"));
                 close->setAccessibleName(QCoreApplication::translate("AwakePopupDialog", "Close dialog"));
@@ -300,7 +300,7 @@ AwakePopupDialog::AwakePopupDialog(QWidget* parent)
     closePixmap.fill(Qt::transparent);
     {
         QPainter iconPainter(&closePixmap);
-        QPen pen(QColor("#eaf2ff"), 2.0, Qt::SolidLine, Qt::RoundCap);
+        QPen pen(QColor("#eceef0"), 2.0, Qt::SolidLine, Qt::RoundCap);
         iconPainter.setPen(pen);
         iconPainter.setRenderHint(QPainter::Antialiasing);
         iconPainter.drawLine(QPointF(5.5, 5.5), QPointF(14.5, 14.5));
@@ -401,7 +401,7 @@ void AwakePopupDialog::showEvent(QShowEvent* event)
 void AwakePopupDialog::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
-    painter.fillRect(rect(), QColor(4, 10, 22, 165));
+    painter.fillRect(rect(), QColor(8, 9, 11, 165));
     paintPanel(painter, m_panel->geometry());
 }
 
