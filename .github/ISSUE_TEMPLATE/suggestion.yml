@@ -1,6 +1,6 @@
-name: Suggestion
-description: Make a suggestion
-labels: ["type: enhancement", "status: needs triage"]
+name: Feature Request
+description: Suggest a feature for Awake Launcher.
+labels: ["enhancement", "needs triage"]
 body:
 - type: markdown
   attributes:
